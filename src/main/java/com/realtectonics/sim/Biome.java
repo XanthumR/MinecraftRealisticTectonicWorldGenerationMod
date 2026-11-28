@@ -17,7 +17,10 @@ public enum Biome {
     // From format 15 the ice cap is snowy plains, with ice spikes in rare patches.
     SNOWY_PLAINS(0xf0f4f8), ICE_SPIKES(0xc8e0f8),
     // From format 95: the green round a desert spring.
-    OASIS(0x4caa3c);
+    OASIS(0x4caa3c),
+    // From format 120: the belts where two climates meet and the vegetation of both mixes (ecotones), and the dry-summer
+    // Mediterranean climate (California, the Mediterranean, central Chile, the Cape, south-west Australia).
+    FOREST_STEPPE(0x82aa4c), FOREST_TUNDRA(0x6e8c6e), SEMI_DESERT(0xc8be82), WOODED_SAVANNA(0x9aaa46), MIXED_FOREST(0x3c7040), MEDITERRANEAN(0x9a9a4a);
 
     public final int color;
 
@@ -26,6 +29,40 @@ public enum Biome {
     }
 
     public static final float ICE_CAP_BELOW = -14, OLD_ICE_CAP_BELOW = -8; // °C annual mean; Yakutsk at -9 is taiga
+    static final float ECO_RAIN = 0.15f, ECO_WARMTH = 1.5f; // format 120: share more or less rain, °C warmer or colder, that would make a spot its neighbour's climate: its ecotone belt
+    static final float MED_SUMMER = 0.3f, MED_MEAN = 12, MED_COLD = 2; // format 120: Mediterranean: under this share of the rain in the warm half, a mean of this many °C up to the subtropics' 20, the coldest month over this
+
+    /**
+     * Format 120: ecotones and the Mediterranean climate. A spot whose climate a little more or less rain, or a little
+     * warmth either way, would turn into its neighbour's lies in the belt where the two meet, where real vegetation mixes:
+     * forest-steppe (the Ukrainian and Canadian parkland), forest-tundra, semi-desert scrub, wooded savanna, mixed
+     * conifer and broadleaf forest. Mild winters, a warm mean and a dry summer make the Mediterranean, which Koeppen's
+     * main groups file as plain temperate.
+     */
+    public static Biome ecotone(Biome b, float metres, float temperature, float rainMm, float swing, float summerShare) {
+        if ((b == GRASSLAND || b == TEMPERATE_FOREST) && summerShare < MED_SUMMER && temperature >= MED_MEAN && temperature < 20 && temperature - swing > MED_COLD)
+            return MEDITERRANEAN;
+        for (Biome o : new Biome[]{classify(metres, temperature, rainMm * (1 + ECO_RAIN), swing, summerShare), classify(metres, temperature, rainMm * (1 - ECO_RAIN), swing, summerShare),
+                classify(metres, temperature + ECO_WARMTH, rainMm, swing, summerShare), classify(metres, temperature - ECO_WARMTH, rainMm, swing, summerShare)}) {
+            Biome e = between(b, o);
+            if (e != null) return e;
+        }
+        return b;
+    }
+
+    private static Biome between(Biome a, Biome o) {
+        if (a == o) return null;
+        if (pair(a, o, TEMPERATE_FOREST, GRASSLAND)) return FOREST_STEPPE;
+        if (pair(a, o, TAIGA, TUNDRA)) return FOREST_TUNDRA;
+        if (pair(a, o, DESERT, STEPPE) || pair(a, o, DESERT, SAVANNA) || pair(a, o, DESERT, GRASSLAND)) return SEMI_DESERT;
+        if (pair(a, o, SAVANNA, TROPICAL_SEASONAL_FOREST)) return WOODED_SAVANNA;
+        if (pair(a, o, TAIGA, TEMPERATE_FOREST)) return MIXED_FOREST;
+        return null;
+    }
+
+    private static boolean pair(Biome a, Biome o, Biome x, Biome y) {
+        return a == x && o == y || a == y && o == x;
+    }
 
     public static Biome classify(float metres, float temperature, float rainMm) {
         return classify(metres, temperature, rainMm, ICE_CAP_BELOW);

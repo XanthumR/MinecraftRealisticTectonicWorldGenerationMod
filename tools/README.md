@@ -66,6 +66,8 @@ one before trusting it.
 | `view3d.jsh` | Isometric block view, seed 777 (`-Dcx -Dcz -Dn -Dv -Dname -Dfmt`) |
 | `uview3d.jsh` | The same for any planet file (`-Dplanet -Dseed -Dms -Dzoom -Drw`, `-Dstart=lat,lon` for an Earth world's start place, e.g. China `35,105`); salt white, scree tan |
 | `topmap.jsh` | Fast top-down map of any planet, walls red (`-Dst` stride for big areas) |
+| `alpsview.py` | Real mountains as blocks in uview3d's view at any block width: `python tools/alpsview.py name lat lon block_m` (Matterhorn 45.9763 7.6586; 600 = Medium x2, 76 = Huge x4, 15 = true shape) |
+| `mtndump.jsh` + `mtnstats.py` | Mountain shape in blocks, game against real: `mtndump.jsh` (uview3d's -D options, `-Dname`) writes the ground, `python -X utf8 tools/mtnstats.py game:out/x.f32 alps:lat,lon,block_m` prints ridge relief, slopes, relief within 32/128 blocks, valley spacing (format 121's target: Huge x4 Alps, ridges 14-17, slope 60-62, relief 61-75) |
 | `hillshade.jsh` | Top-down relief of the game terrain (relaxedColumn): gullies, scarps |
 | `strata.jsh` | Cross-section of rock beds through a fold belt |
 | `uprofile.jsh` | Two formats side by side along a line: ground, water, ice, cover |
@@ -97,4 +99,5 @@ one before trusting it.
 - `edit_glacier.py`: `exec(open('tools/edit_glacier.py').read().split("C = ")[0])`, then `edit(path, [(old, new), ...])`;
   each `old` must occur once and match whole lines including trailing comments. The `edit_*.py` files are past edits.
 - `rcon.py`, `topblock.py`, `whatblock.py`, `probe.py`: talk to the dev server (see CLAUDE.md).
+- `wwoo_marks.py <wwoo data dir>`: which marker blocks each WWOO biome's kept trees test for. `wwootrees.py [biome ...]` (dev server, rcon on): logs in 3x3 chunks at the nearest of each WWOO biome (turns them to oak: a test world only).
 - `blockcount.py x z block...`: counts blocks in a 32x32 area on the dev server (swaps to a marker and back; test worlds only).

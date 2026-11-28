@@ -4,7 +4,7 @@ plugins {
 }
 
 group = 'com.realtectonics'
-version = '0.1.3'
+version = '0.1.4'
 base { archivesName = 'realtectonics-neoforge-1.21.1' } // jar: realtectonics-neoforge-1.21.1-<version>.jar
 
 repositories {
