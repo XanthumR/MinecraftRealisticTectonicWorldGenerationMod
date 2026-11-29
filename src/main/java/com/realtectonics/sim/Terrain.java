@@ -69,6 +69,8 @@ public final class Terrain {
     static final float VALLEY_ROUGH = 4;              // format 100: blocks of unevenness the water's routing sees (not the land's): drainage wanders
     static final float VALLEY_HIGH = 20;              // format 100: blocks of that height before the land counts as high (the massifs' own start)
     static final float VALLEY_DEPTH = 1.5f;          // format 111: times the relief valleys get within a cell: real belts have 400-1,500 m within 10 km, the game had 117-196 m (2x stood out too much, 3x read as needles)
+    static final float CREST_JAG = 20, CREST_SHARP = 5, CREST_REACH = 8, CREST_ABOVE = 60; // format 123: blocks summits rise and cols sink on a crest at most (x the noise, up to 1.5); blocks over the mean 8 (unzoomed) blocks round that make a crest fully; blocks over the sea it fades in from, fully at twice
+    static final float VALLEY_STEEP = 120;           // format 122: blocks of relief whose ridge steepness hard rock keeps at least (up to 4x its own relief): the Smokies' and Rainier's
     static final float VALLEY_CAP = 60;              // format 112: blocks of valley relief within a cell at most: format 112's belts rose to 3-7.7 km and hit 180, spires at the 80x height stretch
     static final float BEACH_SLOPE = 60;              // blocks the beach rises per unit of land mask; from format 37 divided by the beach's width factor
     static final float RIPARIAN_MM = 700, RIPARIAN_FLOW = 2000, RIPARIAN_REACH = 48; // format 38: rain-equivalent a big river's groundwater gives its banks; flow that counts as big; blocks its green strip reaches
@@ -371,6 +373,8 @@ public final class Terrain {
     private final boolean mesaWoods;      // badlands this high are wooded on top, cooler and wetter than the lowland: format 117
     private final boolean concave;        // mountains concave from valley floor to summit, not swelling domes: format 118
     private final boolean zoomedValleys;  // valley relief capped per block of cell width, not per cell, and smoothed once at World scale 2+: format 121
+    private final boolean ruggedRock;     // hard rock (collision belts, arcs) keeps steep ridges however low it stands: format 122
+    private final boolean jaggedCrests;   // high crests broken into many summits and cols: format 123
     private final boolean ignimbrites;    // tuff under the soil of supervolcanoes' ignimbrite plains (sim): format 89
     private final float[] tuff;           // format 89: 0..1 per cell, how much of it a supervolcano's ignimbrite covers
     private final boolean chimneys;       // fairy chimneys on the ignimbrite's slopes; ash and tuff ground gullied and screed like bare ground: format 90
@@ -555,6 +559,8 @@ public final class Terrain {
         mesaWoods = data.format >= 117;
         concave = data.format >= 118;
         zoomedValleys = data.format >= 121;
+        ruggedRock = data.format >= 122;
+        jaggedCrests = data.format >= 123;
         ignimbrites = data.format >= 89;
         chimneys = data.format >= 90;
         travertines = data.format >= 91;
@@ -1626,6 +1632,7 @@ public final class Terrain {
             float high = Math.min(room, natural - SEA_Y), relief = Math.min(talus ? TALUS_MASSIF_RELIEF : MASSIF_RELIEF, MASSIF_SHARE * high) * smoothstep((high - 20) / 60);
             natural += relief * (2 * ridgeline - (talus ? MASSIF_MEAN : 0.8f)); // from format 19 peaks and valleys around the planet's height, not above it
         }
+        if (jaggedCrests && valleyGrid != null) natural += crest(x, z, u, v, natural);
         natural += bend; // format 118: bent with the broad shape; next to rivers the base level (column) holds it above their water
         if (gullies && !simGullies && natural > SEA_Y + 20) natural += gullies(x, z, u, v, natural - SEA_Y) * (1 - ridgeline * ridgeline * ridgeline); // none on the crests; from 33 water cuts them (relaxTile)
         if (faults) natural += faultScarp(x, z, u, v, natural);
@@ -2505,6 +2512,24 @@ public final class Terrain {
         return natural + share * (shaped - natural);
     }
 
+    /**
+     * Format 123: jagged crests. A real high range's crest is a saw of summits and cols a kilometre or two apart, where
+     * the heads of valleys from both sides bite into it (the Himalaya's, the Alps'); Valleys' 4-block points and their
+     * smoothing left smooth crests rising to one summit (49 summits in 224 blocks where the real ranges have 77-142).
+     * Crests are where the valleys' relief stands over its mean 8 blocks round; there 16- and 8-block noise raises
+     * summits and lowers cols, fading in from 60 blocks over the sea. Not over lakes.
+     */
+    private float crest(double x, double z, double u, double v, float natural) {
+        float above = natural - SEA_Y;
+        if (above < CREST_ABOVE) return 0;
+        double e = CREST_REACH;
+        float around = 0.25f * (valleyGrid.at(x + e, z) + valleyGrid.at(x - e, z) + valleyGrid.at(x, z + e) + valleyGrid.at(x, z - e));
+        float crest = smoothstep((valleyGrid.at(x, z) - around) / CREST_SHARP);
+        if (crest <= 0) return 0;
+        float share = crest * smoothstep((above - CREST_ABOVE) / CREST_ABOVE) * (1 - smoothstep(cubic(lakes, u, v) / 0.3f));
+        return share * CREST_JAG * (fine(x, z, 16, 150) + 0.5f * fine(x, z, 8, 151));
+    }
+
     private void canyons() {
         Integer[] byHeight = new Integer[w * h];
         for (int g = 0; g < byHeight.length; g++) byHeight[g] = g;
@@ -2955,7 +2980,7 @@ public final class Terrain {
         double u = warpU(x, z), v = warpV(x, z);
         float natural = cubic(groundY, u, v), high = Math.min(hillRoom != null ? cubic(hillRoom, u, v) : Float.MAX_VALUE, natural - SEA_Y);
         out[0] = natural;
-        if (high <= VALLEY_HIGH) { out[1] = out[3] = 0; out[2] = 2; return; }
+        if (high <= VALLEY_HIGH) { out[1] = out[3] = out[4] = 0; out[2] = 2; return; }
         float relief = Math.min(talus ? TALUS_MASSIF_RELIEF : MASSIF_RELIEF, MASSIF_SHARE * high) * smoothstep((high - 20) / 60);
         if (calmRims) relief *= rimCalm(x, z);
         if (mesaWoods) relief *= 1 - TABLE_CALM * cubic(sediment, u, v) * smoothstep((natural - SEA_Y - TABLE_LOW) / (TABLE_HIGH - TABLE_LOW)); // format 117: flat-lying beds keep flat tops; their cliffs come from the stairs
@@ -2963,6 +2988,23 @@ public final class Terrain {
         boolean wet = !Float.isNaN(lakeY[cell((int) Math.round(u), (int) Math.round(v))]); // lakes hold their water's level; rivers are cut later, along the valleys
         out[2] = wet ? 1 : 0;
         out[3] = VALLEY_ROUGH * (fine(x, z, 64, 130) + 0.5f * fine(x, z, 16, 131));
+        // Format 122: how steep ridges stand comes from the rock, not from how high the land is. Folded, metamorphosed belt
+        // rock and arc lavas hold steep slopes however worn down (the Smokies, at 2 km, are as steep as the Alps, only lower);
+        // basin sediments and cratons wear to gentle ground. The relief cap ([1]) still bounds how tall, and no steeper than
+        // the cap's own ranges: at World scale 1 (cap 60) a floor of 120 doubled the young ranges' cliffs (15 -> 41% over 70°).
+        out[4] = ruggedRock ? out[1] + hardRock(u, v) * Math.max(0, Math.min(Math.min(VALLEY_STEEP, valleyCap), 4 * out[1]) - out[1]) : out[1];
+    }
+
+    /** Format 122: share of collision-belt or arc rock round cell position (u, v), blended across the four cells so province edges leave no squares. */
+    private float hardRock(double u, double v) {
+        int iu = (int) Math.floor(u), iv = (int) Math.floor(v);
+        float fu = (float) (u - iu), fv = (float) (v - iv), share = 0;
+        for (int b = 0; b < 2; b++)
+            for (int a = 0; a < 2; a++) {
+                int r = data.rock[cell(iu + a, iv + b)];
+                if (r == Rock.OROGEN.ordinal() || r == Rock.ARC.ordinal()) share += (a == 0 ? 1 - fu : fu) * (b == 0 ? 1 - fv : fv);
+            }
+        return share;
     }
 
     /** Ridged massif relief, 0 in the valleys to 1 on the crests: finer ridges ride on the bigger ones. */

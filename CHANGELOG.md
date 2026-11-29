@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Jagged crests**: high ridgelines break into many small summits and notches instead of one smooth crest rising
+  to a single peak (new worlds only).
+- **Rugged old ranges and volcanoes**: mountains of hard rock (old collision belts, volcanic arcs) keep steep ridges and
+  ravines even where they are low and worn down, like the Appalachians, instead of smooth green slopes; sandstone
+  basins and old granite plains stay gentle (new worlds only).
 - **Sharper mountains at World scale 2 and up**: valleys now cut as deep for their width as at scale 1, so big
   mountains get side ridges, separate peaks and real valleys instead of one smooth cone (new worlds only).
 - **In-between biomes**: where two climates meet, their vegetation now mixes in a belt instead of changing at a line:
