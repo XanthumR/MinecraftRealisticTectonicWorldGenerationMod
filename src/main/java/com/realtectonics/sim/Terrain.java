@@ -69,7 +69,7 @@ public final class Terrain {
     static final float VALLEY_ROUGH = 4;              // format 100: blocks of unevenness the water's routing sees (not the land's): drainage wanders
     static final float VALLEY_HIGH = 20;              // format 100: blocks of that height before the land counts as high (the massifs' own start)
     static final float VALLEY_DEPTH = 1.5f;          // format 111: times the relief valleys get within a cell: real belts have 400-1,500 m within 10 km, the game had 117-196 m (2x stood out too much, 3x read as needles)
-    static final float CREST_JAG = 20, CREST_SHARP = 5, CREST_REACH = 8, CREST_ABOVE = 60; // format 123: blocks summits rise and cols sink on a crest at most (x the noise, up to 1.5); blocks over the mean 8 (unzoomed) blocks round that make a crest fully; blocks over the sea it fades in from, fully at twice
+    static final float CREST_JAG = 20, CREST_SHARP = 10, CREST_REACH = 16, CREST_ABOVE = 60; // format 123: blocks summits rise and cols sink on a crest at most (x the noise, up to 1.5); blocks over the mean 16 (unzoomed) blocks round that make a crest fully; blocks over the sea it fades in from, fully at twice
     static final float VALLEY_STEEP = 120;           // format 122: blocks of relief whose ridge steepness hard rock keeps at least (up to 4x its own relief): the Smokies' and Rainier's
     static final float VALLEY_CAP = 60;              // format 112: blocks of valley relief within a cell at most: format 112's belts rose to 3-7.7 km and hit 180, spires at the 80x height stretch
     static final float BEACH_SLOPE = 60;              // blocks the beach rises per unit of land mask; from format 37 divided by the beach's width factor
@@ -2516,8 +2516,9 @@ public final class Terrain {
      * Format 123: jagged crests. A real high range's crest is a saw of summits and cols a kilometre or two apart, where
      * the heads of valleys from both sides bite into it (the Himalaya's, the Alps'); Valleys' 4-block points and their
      * smoothing left smooth crests rising to one summit (49 summits in 224 blocks where the real ranges have 77-142).
-     * Crests are where the valleys' relief stands over its mean 8 blocks round; there 16- and 8-block noise raises
-     * summits and lowers cols, fading in from 60 blocks over the sea. Not over lakes.
+     * Crests are where the valleys' relief stands over its mean 16 blocks round; there 32- and 16-block noise raises
+     * summits and lowers cols, fading in from 60 blocks over the sea. Not over lakes. A narrower band (8 blocks round,
+     * 16-block noise) raised the crest line alone and stood it up as a comb of thin teeth (the user: "why these ridges are spiky").
      */
     private float crest(double x, double z, double u, double v, float natural) {
         float above = natural - SEA_Y;
@@ -2527,7 +2528,7 @@ public final class Terrain {
         float crest = smoothstep((valleyGrid.at(x, z) - around) / CREST_SHARP);
         if (crest <= 0) return 0;
         float share = crest * smoothstep((above - CREST_ABOVE) / CREST_ABOVE) * (1 - smoothstep(cubic(lakes, u, v) / 0.3f));
-        return share * CREST_JAG * (fine(x, z, 16, 150) + 0.5f * fine(x, z, 8, 151));
+        return share * CREST_JAG * (fine(x, z, 32, 150) + 0.5f * fine(x, z, 16, 151));
     }
 
     private void canyons() {
