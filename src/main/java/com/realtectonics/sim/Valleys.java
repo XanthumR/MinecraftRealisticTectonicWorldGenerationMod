@@ -20,7 +20,7 @@ final class Valleys {
     static final int SMOOTH = 2;             // rounds of averaging with the 8 points round: soil creeps, and the grid's own steps go
     static final int MEAN_REACH = 2;         // cells either side whose mean height is the planet's (valleys up to that size are kept)
 
-    /** What the land is at unzoomed (x, z): out[0] the planet's smooth surface, [1] blocks of relief it may have, [2] 0 free, 1 fixed (lake), 2 off the high land, [3] blocks of unevenness water finds its way by. */
+    /** What the land is at unzoomed (x, z): out[0] the planet's smooth surface, [1] blocks of relief it may have, [2] 0 free, 1 fixed (lake), 2 off the high land, [3] blocks of unevenness water finds its way by, [4] the relief whose steepness its ridges have (format 122; [1] before). */
     interface Land {
         void sample(double x, double z, float[] out);
     }
@@ -53,10 +53,10 @@ final class Valleys {
         // sixteenth of a block is plenty, the flood's level array reused for the water gathered and the smoothing, and the
         // heights turned into the relief in place.
         float[] base = new float[n];
-        short[] relief = new short[n], rough = new short[n];
+        short[] relief = new short[n], rough = new short[n], steep = new short[n];
         byte[] kind = new byte[n];
         java.util.stream.IntStream.range(0, slots).parallel().forEach(s -> {
-            float[] out = new float[4];
+            float[] out = new float[5];
             int t = tileOfSlot[s];
             for (int k = 0; k < TILE * TILE; k++) {
                 int px = (t % tw) * TILE + k % TILE, pz = (t / tw) * TILE + k / TILE, i = s * TILE * TILE + k;
@@ -66,6 +66,7 @@ final class Valleys {
                 relief[i] = Float.floatToFloat16(out[1]);
                 kind[i] = (byte) out[2];
                 rough[i] = Float.floatToFloat16(out[3]);
+                steep[i] = Float.floatToFloat16(out[4]);
             }
         });
         for (int i = 0; i < n; i++) // a free point beside land outside is an outlet: water leaves the high land there
@@ -109,7 +110,7 @@ final class Valleys {
             }
             for (int k = 0; k < count; k++) { // steady state: each point stands above its receiver by its slope
                 int p = order[k], r = receiver[p];
-                hgt[p] = r < 0 ? base[p] : hgt[r] + run * Float.float16ToFloat(relief[p]) / RELIEF * (dir[p] < 4 ? 1 : 1.4142f) / (float) Math.sqrt(area[p]);
+                hgt[p] = r < 0 ? base[p] : hgt[r] + run * Float.float16ToFloat(steep[p]) / RELIEF * (dir[p] < 4 ? 1 : 1.4142f) / (float) Math.sqrt(area[p]);
             }
         }
         // Keep only the relief within each cell: the cell's mean height is the planet's.
