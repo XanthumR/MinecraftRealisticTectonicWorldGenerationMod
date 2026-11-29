@@ -69,18 +69,24 @@ public final class TectonicBiomeSource extends BiomeSource {
     // pale gardens among dark forests, dappled forest among temperate woods, sulfur caves under volcanoes
     private final Map<Biome, Holder<net.minecraft.world.level.biome.Biome>> newer = new EnumMap<>(Biome.class);
     private final Holder<net.minecraft.world.level.biome.Biome> sulfur;
+    private final java.util.Set<Holder<net.minecraft.world.level.biome.Biome>> ecotoneOnly = new java.util.HashSet<>(); // format 120: biomes no older climate class uses
 
     public TectonicBiomeSource(HolderGetter<net.minecraft.world.level.biome.Biome> registry, String pack) {
         this.pack = AUTO.equals(pack) ? FabricLoader.getInstance().isModLoaded(BOP) ? BOP_VARIED : VANILLA : pack;
         for (Biome b : Biome.values()) {
             List<String> ids = BOP_VARIED.equals(this.pack) ? varied(b)
-                    : BOP.equals(this.pack) && biomesOPlenty(b) != null ? List.of(BOP + ":" + biomesOPlenty(b)) : List.of();
+                    : BOP.equals(this.pack) && biomesOPlenty(b) != null ? List.of(BOP + ":" + biomesOPlenty(b)) : mix(b);
             List<Holder<net.minecraft.world.level.biome.Biome>> found = new ArrayList<>();
             for (String id : ids) if (exists(id)) registry.get(ResourceKey.create(Registries.BIOME, Identifier.parse(id))).ifPresent(found::add);
             if (found.isEmpty()) // missing mod: the vanilla biome stands in
                 found.add(registry.getOrThrow(ResourceKey.create(Registries.BIOME, Identifier.withDefaultNamespace(vanilla(b)))));
             biomes.put(b, found);
         }
+        // Format 120: biomes only the ecotones bring in are offered only to worlds that have them: a new biome renumbers every
+        // feature's decoration seed, and an older world would get seams.
+        java.util.Set<Holder<net.minecraft.world.level.biome.Biome>> before = new java.util.HashSet<>();
+        for (Biome b : Biome.values()) if (b.ordinal() < Biome.FOREST_STEPPE.ordinal()) before.addAll(biomes.get(b));
+        for (Biome b : Biome.values()) if (b.ordinal() >= Biome.FOREST_STEPPE.ordinal()) for (var hb : biomes.get(b)) if (!before.contains(hb)) ecotoneOnly.add(hb);
         dripstone = registry.getOrThrow(ResourceKey.create(Registries.BIOME, Identifier.withDefaultNamespace("dripstone_caves")));
         lush = registry.getOrThrow(ResourceKey.create(Registries.BIOME, Identifier.withDefaultNamespace("lush_caves")));
         deepDark = registry.getOrThrow(ResourceKey.create(Registries.BIOME, Identifier.withDefaultNamespace("deep_dark")));
@@ -130,6 +136,12 @@ public final class TectonicBiomeSource extends BiomeSource {
             case BEACH -> List.of(v, p + "dune_beach", v);
             case STONY_SHORE -> List.of(p + "gravel_beach", v);
             case OASIS -> List.of(p + "tropics");                               // palms round the water
+            case FOREST_STEPPE -> List.of(p + "forested_field", "minecraft:forest", p + "grassland", p + "forested_field"); // format 120: woods and meadow in patches
+            case FOREST_TUNDRA -> List.of(p + "fir_clearing", p + "tundra", "minecraft:taiga", p + "snowy_fir_clearing"); // open spruce over shrub tundra
+            case SEMI_DESERT -> List.of(p + "lush_desert", p + "rocky_shrubland", p + "scrubland", "minecraft:desert"); // sand with scrub
+            case WOODED_SAVANNA -> List.of(p + "lush_savanna", "minecraft:sparse_jungle", "minecraft:savanna"); // trees closing in over the grass
+            case MIXED_FOREST -> List.of(p + "maple_woods", p + "seasonal_forest", "minecraft:taiga", "minecraft:forest"); // conifers among broadleaves
+            case MEDITERRANEAN -> List.of(p + "mediterranean_forest", p + "shrubland", p + "mediterranean_forest", "minecraft:savanna"); // evergreen woods, maquis, dry grass
             default -> List.of();
         };
     }
@@ -204,6 +216,23 @@ public final class TectonicBiomeSource extends BiomeSource {
             case ERODED_BADLANDS -> "eroded_badlands";
             case SNOWY_PLAINS -> "snowy_plains";
             case ICE_SPIKES -> "ice_spikes";
+            case FOREST_STEPPE, MIXED_FOREST -> "forest"; // format 120: single stand-ins; the vanilla pack mixes them (mix)
+            case FOREST_TUNDRA -> "taiga";
+            case SEMI_DESERT -> "desert";
+            case WOODED_SAVANNA, MEDITERRANEAN -> "savanna";
+        };
+    }
+
+    /** Format 120: without Biomes O' Plenty an ecotone is the two neighbours' vanilla biomes in patches, as real ones interfinger. */
+    static List<String> mix(Biome b) {
+        return switch (b) {
+            case FOREST_STEPPE -> List.of("minecraft:forest", "minecraft:plains");
+            case FOREST_TUNDRA -> List.of("minecraft:taiga", "minecraft:snowy_plains");
+            case SEMI_DESERT -> List.of("minecraft:desert", "minecraft:plains");
+            case WOODED_SAVANNA -> List.of("minecraft:savanna", "minecraft:sparse_jungle");
+            case MIXED_FOREST -> List.of("minecraft:taiga", "minecraft:forest");
+            case MEDITERRANEAN -> List.of("minecraft:savanna", "minecraft:forest");
+            default -> List.of();
         };
     }
 
@@ -215,7 +244,7 @@ public final class TectonicBiomeSource extends BiomeSource {
     @Override
     protected Stream<Holder<net.minecraft.world.level.biome.Biome>> collectPossibleBiomes() {
         Terrain t = RealTectonics.terrainOrNull();
-        Stream<Holder<net.minecraft.world.level.biome.Biome>> surface = biomes.values().stream().flatMap(List::stream);
+        Stream<Holder<net.minecraft.world.level.biome.Biome>> surface = biomes.values().stream().flatMap(List::stream).filter(hb -> t != null && t.ecotones || !ecotoneOnly.contains(hb));
         // only from format 99: a new biome's features renumber every feature's decoration seed, so older worlds would get seams
         if (t != null && t.newBiomes) surface = Stream.concat(surface, Stream.concat(newer.values().stream(), Stream.ofNullable(sulfur)));
         return (t != null && t.undergroundBiomes ? Stream.concat(surface, Stream.of(dripstone, lush, deepDark)) : surface).distinct();

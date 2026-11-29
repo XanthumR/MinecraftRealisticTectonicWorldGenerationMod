@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+- **Sharper mountains at World scale 2 and up**: valleys now cut as deep for their width as at scale 1, so big
+  mountains get side ridges, separate peaks and real valleys instead of one smooth cone (new worlds only).
+- **In-between biomes**: where two climates meet, their vegetation now mixes in a belt instead of changing at a line:
+  forest-steppe between forest and grassland, forest-tundra, semi-desert scrub round deserts, wooded savanna, and mixed
+  conifer and broadleaf forest. With Biomes O' Plenty they use its in-between biomes (forested field, fir clearing, lush
+  desert, rocky shrubland, lush savanna, maple woods...), in vanilla the two neighbours' biomes in patches.
+- **More trees with William Wythers' Overhauled Overworld**: many of its trees only grow over a marker block its own
+  ground layers put under the soil; we leave those layers out, so savannas were bare grass and some woods were missing.
+  The soil now has the markers itself: rooted dirt under savanna and jungle, coarse dirt under groves and snowy taiga,
+  granite under birch forests, smooth basalt under mangrove mud. In existing worlds too: newly generated chunks get
+  the trees (old-growth birch ~5x the trees, groves ~1.7x, jungle and savanna ~1.3x).
+- **Mediterranean climate**: mild wet winters and dry summers (like California or Spain) get their own biomes:
+  BOP's Mediterranean forest and shrubland, vanilla's savanna and forest (new worlds only).
+- **Concave mountains**: ranges rise from wide, low foothills into steeper rocky upper slopes and sharper summits,
+  instead of swelling like domes; peaks keep their height and the ridges and valleys on the slopes stay (new worlds only).
+
+## 0.1.4 (2026-11-18)
+
 - **Tooltips** on every world-creation option: hover over a slider or button to see what it does.
 - **Mesas and plateaus by differential erosion**: a few broad plateaus of layered rock rise ~2-3 km, hard beds over soft
   shale. Rivers cut through and the shale wears back fast, so they stand as stepped mesas ~100 blocks over the plain with

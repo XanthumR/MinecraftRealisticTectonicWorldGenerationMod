@@ -80,6 +80,9 @@ public final class Terrain {
     static final float SOFT_BADLANDS_METRES = 800; // format 44: sedimentary deserts this high are badlands
     static final float MESA_WOODS = 1500;          // format 117: metres above which badlands are wooded: plateau and mesa tops are cooler and catch more rain (pinyon-juniper from ~1.5 km)
     static final float TABLE_CALM = 0.85f; // format 117: share of the valleys' relief flat-lying beds lose: a plateau's top stays flat, not ridged like a range
+    static final float CONCAVE_POWER = 1.5f; // format 118: the profile from valley floor to summit goes as this power of the height: gentle foothills, steep tops
+    static final float CONCAVE_MIN = 40, CONCAVE_FULL = 120; // format 118: blocks from the valley floors to the tops round, from which the profile starts to bend, and fully
+    static final int CONCAVE_REACH = 3; // format 118: cells round in which the lowest river and the highest ground are looked for
     static final float BASIN_RAGGED = 0.25f;       // format 101: share of the blurred basin rock the badlands' edge wanders by (noise over 64 blocks)
     static final float CALDERA_SHARE = 0.45f, CALDERA_SHIELDS = 0.35f, CALDERA_ISLANDS = 0.5f; // extinct arc volcanoes, shields, calderas with an island
     static final float CALDERA_RADIUS = 0.16f, CALDERA_DEPTH = 70, CALDERA_MIN = 40, CALDERA_LAKE = 0.35f; // of the footprint; blocks at most; smallest volcano; lake this far below the rim, of the depth
@@ -366,6 +369,8 @@ public final class Terrain {
     private final boolean raggedCraters;  // summit craters scalloped and drawn out, not round: format 114
     private final boolean calmRims;       // no valley ridges on caldera rims, which stood as thin walls: format 115
     private final boolean mesaWoods;      // badlands this high are wooded on top, cooler and wetter than the lowland: format 117
+    private final boolean concave;        // mountains concave from valley floor to summit, not swelling domes: format 118
+    private final boolean zoomedValleys;  // valley relief capped per block of cell width, not per cell, and smoothed once at World scale 2+: format 121
     private final boolean ignimbrites;    // tuff under the soil of supervolcanoes' ignimbrite plains (sim): format 89
     private final float[] tuff;           // format 89: 0..1 per cell, how much of it a supervolcano's ignimbrite covers
     private final boolean chimneys;       // fairy chimneys on the ignimbrite's slopes; ash and tuff ground gullied and screed like bare ground: format 90
@@ -380,6 +385,7 @@ public final class Terrain {
     private final boolean naturalCones;   // volcanoes with small bulges, stretched along their vents, gullied upper flanks, a ragged summit edge; tuyas: format 97
     public final boolean deepCaves;       // caves stay deep under water and beside it, and open to the sky only on steep ground (mod): format 98
     public final boolean newBiomes;       // newer Minecraft's biomes where the game has them: pale garden, dappled forest, sulfur caves in volcanic arcs (mod): format 99
+    public final boolean ecotones;        // belts where two climates' vegetation mixes, and the Mediterranean climate (Biome.ecotone): format 120
     private final boolean valleys;        // high land eroded again on points a quarter cell apart: valleys branching like a tree (Valleys): format 100
     private final boolean raggedBadlands; // badlands where the blurred basin rock and noise say, not by the nearest cell (squares of desert): format 101
     private final boolean lakeMouths;     // a river entering a lake runs on past its first lake cell's centre until it meets the water: format 103
@@ -407,6 +413,7 @@ public final class Terrain {
     private final CellMap<Horn> hornsByCell = new CellMap<>();
     private final float[] cliffy, barriers; // per cell, blurred: hard high coasts that end in cliffs, soft low ones with barrier islands
     private final float[] riverLevel;    // per cell: river water level in blocks; below the ground where a dry upland's river cut a canyon
+    private float[] footY, topY;         // format 118: per cell, the lowest river level and the highest land within CONCAVE_REACH cells; null before
     private final int[] mainDonor;       // per cell: the upstream neighbour bringing the most water, or -1
     private final float[] oasisField;    // per cell, 0-1: how readily a desert pool is spring-fed here (format 95), spread a cell out
     private final boolean[] oasisNear;   // per cell: an oasis's pool, berm or green may reach here (OASIS_NEAR cells round the field), so pond() must run
@@ -546,6 +553,8 @@ public final class Terrain {
         raggedCraters = data.format >= 114;
         calmRims = data.format >= 115;
         mesaWoods = data.format >= 117;
+        concave = data.format >= 118;
+        zoomedValleys = data.format >= 121;
         ignimbrites = data.format >= 89;
         chimneys = data.format >= 90;
         travertines = data.format >= 91;
@@ -559,6 +568,7 @@ public final class Terrain {
         naturalCones = data.format >= 97;
         deepCaves = data.format >= 98;
         newBiomes = data.format >= 99;
+        ecotones = data.format >= 120;
         valleys = data.format >= 100 && data.w <= VALLEY_WIDEST;
         raggedBadlands = data.format >= 101;
         lakeMouths = data.format >= 103;
@@ -567,7 +577,7 @@ public final class Terrain {
         domes = data.format >= 107;
         tiltBlocks = data.format >= 108 && grabens;
         valleyDepth = data.format >= 111 ? VALLEY_DEPTH : 1;
-        valleyCap = data.format >= 112 ? VALLEY_CAP : Float.MAX_VALUE;
+        valleyCap = data.format >= 112 ? VALLEY_CAP * (data.format >= 121 ? zoom : 1) : Float.MAX_VALUE; // format 121: a wider cell holds deeper valleys at the same steepness
         coneStyle = blownFlanks ? Volcano.BLOWN : smoothCones ? Volcano.SMOOTH_SCARS : variedVolcanoes ? Volcano.VARIED : Volcano.ROUND;
         snowLine = data.format >= 18;
         iceCapBelow = data.format >= 8 ? Biome.ICE_CAP_BELOW : Biome.OLD_ICE_CAP_BELOW;
@@ -668,6 +678,7 @@ public final class Terrain {
         originY = spawnCell / w;
         riverLevel = groundY.clone();
         if (landforms) canyons();
+        if (concave) feet();
         cliffy = new float[w * h];
         barriers = new float[w * h];
         if (landforms) coastTypes();
@@ -780,7 +791,7 @@ public final class Terrain {
                     deltasByCell.add(cell(c % w + dx, c / w + dy), delta);
         }
         // Last: the valleys sample the finished rivers and lakes.
-        valleyGrid = valleys ? new Valleys(this::valleyLand, w, h, BLOCKS_PER_CELL, originX, originY, VALLEY_STEP, zoom,
+        valleyGrid = valleys ? new Valleys(this::valleyLand, w, h, BLOCKS_PER_CELL, originX, originY, VALLEY_STEP, zoom, zoomedValleys && zoom > 1 ? 1 : Valleys.SMOOTH,
                 c -> Math.min(hillRoom[c], groundY[c] - SEA_Y) > VALLEY_HIGH) : null;
     }
 
@@ -1589,7 +1600,8 @@ public final class Terrain {
         natural = shore > 0 ? Math.max(natural, beach) : Math.min(natural, beach); // no sea pockets inland, no islets offshore
         natural = beach + smoothstep(Math.abs(shore) / 0.25f) * (natural - beach);
         float rough = detail(x, z), smooth = natural; // biomes follow the land's shape, not every bump on it
-        keep[0] = smooth;
+        float bend = concave ? concave(u, v, smooth) - smooth : 0; // format 118: the broad shape bent concave; the bumps on it stay
+        keep[0] = concave ? Math.max(smooth + bend, Math.min(smooth, cubic(riverLevel, u, v))) : smooth; // from format 118 the bent surface, never under the river level: the base level and the stairs follow it
         keep[1] = shore;
         keep[2] = rough;
         float room = hillRoom != null ? cubic(hillRoom, u, v) : Float.MAX_VALUE; // format 80: calm rock roughens only as deep as its valleys are
@@ -1614,6 +1626,7 @@ public final class Terrain {
             float high = Math.min(room, natural - SEA_Y), relief = Math.min(talus ? TALUS_MASSIF_RELIEF : MASSIF_RELIEF, MASSIF_SHARE * high) * smoothstep((high - 20) / 60);
             natural += relief * (2 * ridgeline - (talus ? MASSIF_MEAN : 0.8f)); // from format 19 peaks and valleys around the planet's height, not above it
         }
+        natural += bend; // format 118: bent with the broad shape; next to rivers the base level (column) holds it above their water
         if (gullies && !simGullies && natural > SEA_Y + 20) natural += gullies(x, z, u, v, natural - SEA_Y) * (1 - ridgeline * ridgeline * ridgeline); // none on the crests; from 33 water cuts them (relaxTile)
         if (faults) natural += faultScarp(x, z, u, v, natural);
         if (faultBlocks) natural += grabens ? grabens(x, z, u, v, natural) : faultBlocks(x, z, u, v, natural);
@@ -2322,6 +2335,7 @@ public final class Terrain {
         // glaciers meet and slopes down to its edges, leaving ridges bare; at a lake or the sea it ends in a low cliff.
         if (iceSheets) {
             float top = cubic(iceTop, u, v);
+            if (concave && top > ground - ICE_EDGE) { float g0 = cubic(groundY, u, v); top += concave(u, v, g0) - g0; } // format 118: the ice bent with the land under it, or it stood as a dome ending in a wall
             // From format 55 at most ICE_DRAPE thick: a cell's ice was one level sheet at the planet's height, and the block
             // relief cuts the rock ~30 blocks below that, so the ice stood up over it as a dome. Now it lies on the mountain.
             if (drapedIce && !blurredIce) top = Math.min(top, ground + ICE_DRAPE); // from 56 in relaxTile, over the blurred rock
@@ -2362,6 +2376,8 @@ public final class Terrain {
         if (grabens) fold -= Math.round(faultUplift(x, z, u, v)); // a raised block carries its rock layers up with it
         // Province edges interfinger over a few dozen blocks instead of following the warped cell outline.
         Rock rock = Rock.of(data.rock[cell((int) Math.round(u + 0.4 * noise(x, z, 32, 8)), (int) Math.round(v + 0.4 * noise(x, z, 32, 9)))]);
+        if (concave && water == Column.NO_WATER && river != NO_RIVER && river.edge() > 0 && river.edge() < 2 && river.y() >= SEA_Y)
+            ground = Math.max(ground, (int) Math.ceil(river.y())); // format 118: the bent land, then a glacial trough, left a bank under the water beside it
         // From format 38 a river waters its banks from below: through a desert it runs in a green strip (the Nile), wider
         // and greener the bigger the river.
         float big = wetBanks && river != NO_RIVER ? (float) Math.sqrt(Math.min(1, river.flow() / RIPARIAN_FLOW)) : 0;
@@ -2452,6 +2468,41 @@ public final class Terrain {
     /** Format 74: a wet gorge's wall is wooded, with bare crags where it stands steepest, mid-wall (the Taurus, the Verdon). */
     private boolean crag(double x, double z, float e) {
         return fine(x, z, 32, 78) > 4 * Math.abs(e - 0.5f) - 0.6f;
+    }
+
+    /** Format 118: each cell's valley floor (the lowest river level round it) and top (the highest land round it, plus the valleys' relief). */
+    private void feet() {
+        footY = new float[w * h];
+        topY = new float[w * h];
+        for (int g = 0; g < w * h; g++) {
+            int x = g % w, y = g / w;
+            float lo = riverLevel[g], hi = groundY[g];
+            for (int dy = -CONCAVE_REACH; dy <= CONCAVE_REACH; dy++)
+                for (int dx = -CONCAVE_REACH; dx <= CONCAVE_REACH; dx++) {
+                    int k = Math.floorMod(x + dx, w) + Math.clamp(y + dy, 0, h - 1) * w;
+                    if (groundY[k] > SEA_Y) lo = Math.min(lo, riverLevel[k]); // the sea is no valley floor
+                    hi = Math.max(hi, groundY[k]);
+                }
+            footY[g] = Math.max(lo, SEA_Y);
+            topY[g] = hi; // the smooth surface's tops: summits keep their height
+        }
+    }
+
+    /**
+     * Format 118: concave mountains. The cells' smooth surface swells over a range like a dome, steepest half-way down;
+     * real ranges are concave: wide valley floors and gentle foothills, slopes steepening upward into rocky walls and
+     * sharp tops (rivers widen their floors, frost and rockfall steepen the heights). The land between the valley floor
+     * round and the top round is bent to that profile (a power of its height above the floor); summits keep their
+     * height. Never below the local river's level, so the floors flatten at their river and no water stands above its
+     * banks; not on flat-lying beds (their stairs shape them) nor round lakes.
+     */
+    private float concave(double u, double v, float natural) {
+        float foot = cubic(footY, u, v), span = cubic(topY, u, v) - foot;
+        if (natural <= foot || span <= CONCAVE_MIN) return natural;
+        float share = smoothstep((span - CONCAVE_MIN) / (CONCAVE_FULL - CONCAVE_MIN)) * (1 - smoothstep(cubic(lakes, u, v) / 0.3f))
+                * (1 - cubic(sediment, u, v) * smoothstep((cubic(groundY, u, v) - SEA_Y - TABLE_LOW) / (TABLE_HIGH - TABLE_LOW)));
+        float t = Math.min(1, (natural - foot) / span), shaped = foot + span * (float) Math.pow(t, CONCAVE_POWER);
+        return natural + share * (shaped - natural);
     }
 
     private void canyons() {
@@ -3386,8 +3437,9 @@ public final class Terrain {
     private Biome biome(double x, double z, double u, double v, float y, float banks) {
         float t = localTemperature(x, z, u, v, y), rain = bilinear(data.precipitation, u, v) + banks;
         if (organic) rain *= 1 + 0.12f * noise(x, z, 256, 24) + 0.06f * noise(x, z, 64, 25);
-        Biome b = seasons ? Biome.classify(toMetres(y), t, rain, bilinear(data.amplitude, u, v), bilinear(data.summerRain, u, v))
-                : Biome.classify(toMetres(y), t, rain, iceCapBelow);
+        float swing = seasons ? bilinear(data.amplitude, u, v) : 0, summer = seasons ? bilinear(data.summerRain, u, v) : 0;
+        Biome b = seasons ? Biome.classify(toMetres(y), t, rain, swing, summer) : Biome.classify(toMetres(y), t, rain, iceCapBelow);
+        if (ecotones && seasons) b = Biome.ecotone(b, toMetres(y), t, rain, swing, summer);
         return richBiomes ? zone(b, toMetres(y), t, rain, x, z) : b;
     }
 

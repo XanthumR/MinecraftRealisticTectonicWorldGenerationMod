@@ -29,7 +29,7 @@ final class Valleys {
     private final int[] slotOf;              // tile -> slot, -1 where no high land
     private final float[] delta;             // per slot's points: blocks over the planet's smooth surface
 
-    Valleys(Land land, int cellsW, int cellsH, int blocksPerCell, int originX, int originY, int step, int zoom, java.util.function.IntPredicate highCell) {
+    Valleys(Land land, int cellsW, int cellsH, int blocksPerCell, int originX, int originY, int step, int zoom, int smooth, java.util.function.IntPredicate highCell) {
         this.step = step;
         pw = cellsW * blocksPerCell / step;
         ph = cellsH * blocksPerCell / step;
@@ -145,7 +145,7 @@ final class Valleys {
         });
         delta = hgt;
         float[] old = level;
-        for (int pass = 0; pass < SMOOTH; pass++) {
+        for (int pass = 0; pass < smooth; pass++) { // SMOOTH; once from format 121 at World scale 2+, where the points already stand 8+ blocks apart and read back bilinearly
             System.arraycopy(delta, 0, old, 0, n);
             java.util.stream.IntStream.range(0, n).parallel().forEach(i -> {
                 if (kind[i] == 2) return;

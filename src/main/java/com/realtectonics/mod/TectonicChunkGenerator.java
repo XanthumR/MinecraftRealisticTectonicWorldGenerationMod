@@ -80,6 +80,7 @@ public final class TectonicChunkGenerator extends ChunkGenerator {
 
     private static final BlockState AIR = Blocks.AIR.defaultBlockState(), STONE = Blocks.STONE.defaultBlockState(),
             DEEPSLATE = Blocks.DEEPSLATE.defaultBlockState(), BEDROCK = Blocks.BEDROCK.defaultBlockState(),
+            DIRT = Blocks.DIRT.defaultBlockState(), ROOTED_DIRT = Blocks.ROOTED_DIRT.defaultBlockState(), COARSE_DIRT = Blocks.COARSE_DIRT.defaultBlockState(),
             WATER = Blocks.WATER.defaultBlockState(), ICE = Blocks.ICE.defaultBlockState(), SNOW = Blocks.SNOW.defaultBlockState(), SNOW_BLOCK = Blocks.SNOW_BLOCK.defaultBlockState(),
             LAVA = Blocks.LAVA.defaultBlockState(), MAGMA = Blocks.MAGMA_BLOCK.defaultBlockState(),
             PACKED_ICE = Blocks.PACKED_ICE.defaultBlockState(), BLUE_ICE = Blocks.BLUE_ICE.defaultBlockState(),
@@ -323,6 +324,7 @@ public final class TectonicChunkGenerator extends ChunkGenerator {
                         : s.snowLayer;
                 if (terrain.snowLine && s.top != null && s.top.hasProperty(SnowyBlock.SNOWY))
                     s = new Surface(s.top.setValue(SnowyBlock.SNOWY, snowLayer), s.filler, snowLayer);
+                BlockState[] mark = wet || glacier || s.filler == null ? null : wwooMarks(chunk, s, c, x0 + lx, z0 + lz);
                 // Snow, ice or a structure's foundation can lift the top past the build limit: never write above it.
                 int top = Math.min(wet ? c.water() : hot ? c.lava() : glacier ? c.ice() : c.ground() + (snowLayer ? 1 : 0), chunk.getMaxY());
 
@@ -343,8 +345,8 @@ public final class TectonicChunkGenerator extends ChunkGenerator {
                 int sectionIndex = -1;
                 for (int y = minY; y <= top; y++) {
                     BlockState state = y == minY ? BEDROCK
-                            : y < c.ground() - 4 ? rock(c, y)
-                            : y < c.ground() ? (s.filler == null ? rock(c, y) : s.filler)
+                            : y < c.ground() - 5 ? rock(c, y)
+                            : y < c.ground() ? marked(mark, c.ground() - y, y < c.ground() - 4 || s.filler == null ? rock(c, y) : s.filler)
                             : y == c.ground() ? (hot ? MAGMA : s.top == null ? rock(c, y) : s.top)
                             : wet ? (frozen && y == c.water() ? ICE : WATER)
                             : hot ? LAVA
@@ -805,6 +807,39 @@ public final class TectonicChunkGenerator extends ChunkGenerator {
         };
     }
 
+    /**
+     * William Wythers' Overhauled Overworld's trees grow only where its ground disks (left out, decoration()) laid a marker
+     * under the soil: its savanna acacias over rooted dirt under the grass, its lowland rainforest and banyans over rooted
+     * jungle soil, grove and cold taiga spruces over coarse dirt, ancient birch and beech woods over granite, mangroves over
+     * smooth basalt under their mud. Without them savannas stood bare and those woods were missing. Each vanilla biome gets
+     * what its own disks lay (tools/wwoo_marks.py lists them); the markers are underground, so every world gets them: new
+     * chunks only gain the trees. Indexed by depth under the ground, 1 to 5 (5 is the first rock); null keeps the block.
+     */
+    private static BlockState[] wwooMarks(ChunkAccess chunk, Surface s, Terrain.Column c, int x, int z) {
+        var key = chunk.getNoiseBiome(QuartPos.fromBlock(x), QuartPos.fromBlock(c.ground()), QuartPos.fromBlock(z)).unwrapKey();
+        if (key.isEmpty() || !key.get().identifier().getNamespace().equals("minecraft")) return null;
+        boolean soil = s.filler == DIRT;
+        return switch (key.get().identifier().getPath()) {
+            case "savanna" -> soil ? SAVANNA_SOIL : null;
+            case "jungle", "bamboo_jungle", "sparse_jungle" -> soil ? JUNGLE_SOIL : null;
+            case "grove", "snowy_taiga" -> soil && RealTectonics.terrain().patch(x, z) > COARSE_PATCH ? COLD_SOIL : null; // WWOO's blobs leave some plain dirt, which its other spruces need
+            case "birch_forest", "old_growth_birch_forest" -> GRANITE_BED;
+            case "mangrove_swamp" -> BASALT_BED;
+            default -> null;
+        };
+    }
+
+    private static BlockState marked(BlockState[] mark, int depth, BlockState otherwise) {
+        return mark == null || mark[depth] == null ? otherwise : mark[depth];
+    }
+
+    private static final BlockState[] SAVANNA_SOIL = {null, ROOTED_DIRT, null, null, null, null},
+            JUNGLE_SOIL = {null, ROOTED_DIRT, ROOTED_DIRT, ROOTED_DIRT, ROOTED_DIRT, null},
+            COLD_SOIL = {null, COARSE_DIRT, COARSE_DIRT, COARSE_DIRT, COARSE_DIRT, null},
+            GRANITE_BED = {null, null, null, null, null, Blocks.GRANITE.defaultBlockState()},
+            BASALT_BED = {null, null, null, null, null, Blocks.SMOOTH_BASALT.defaultBlockState()};
+    private static final float COARSE_PATCH = -0.4f; // Terrain.patch above which grove and snowy taiga soil is coarse: most of it
+
     private static boolean scree(Terrain.Column c, int slope) {
         return c.cover() == Terrain.Cover.SCREE && slope < CLIFF_STEP;
     }
@@ -829,7 +864,7 @@ public final class TectonicChunkGenerator extends ChunkGenerator {
      * into coarse dirt and tufts of grass, and the steppe beyond it grows sandy bare patches.
      */
     private static Surface dryEdge(Surface s, Terrain.Column c, int x, int z) {
-        boolean desert = c.biome() == Biome.DESERT, steppe = c.biome() == Biome.STEPPE || c.biome() == Biome.GRASSLAND;
+        boolean desert = c.biome() == Biome.DESERT, steppe = c.biome() == Biome.STEPPE || c.biome() == Biome.GRASSLAND || c.biome() == Biome.SEMI_DESERT; // semi-desert (format 120): sandy patches in its scrub
         if (!(desert && s == SAND || steppe && s == GRASS)) return s;
         Terrain terrain = RealTectonics.terrain();
         float dry = terrain.aridity(x, z, c.ground()), patch = 0.5f + 0.5f * terrain.patch(x, z);
