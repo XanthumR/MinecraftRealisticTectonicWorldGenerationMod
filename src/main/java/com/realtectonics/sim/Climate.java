@@ -193,6 +193,20 @@ public final class Climate {
      * and beyond (the snow belts east of the Great Lakes, the wet shores of Lake Victoria). Lakes are only known once
      * the rivers have run, so this is a second pass that only adds rain; it feeds the biomes, not the rivers.
      */
+    /**
+     * The player's climate settings: the whole planet warmer by so many °C, its rain so many times as much. Before the
+     * erosion and glaciers (Hydrology reads anomaly and precipitation), so rivers and ice follow; ponytail: the winds'
+     * moisture isn't re-run, so a warmer planet doesn't also rain more, as real ones do.
+     */
+    public void shift(float warmer, float rain) {
+        if (warmer == 0 && rain == 1) return;
+        for (int g = 0; g < temperature.length; g++) {
+            temperature[g] += warmer;
+            anomaly[g] += warmer;
+            precipitation[g] *= rain;
+        }
+    }
+
     public void lakeEffect(Planet planet, java.util.function.IntPredicate lake) {
         float[] extra = new float[w * h];
         for (int y = 0; y < h; y++) {
