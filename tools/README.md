@@ -66,6 +66,7 @@ one before trusting it.
 | `view3d.jsh` | Isometric block view, seed 777 (`-Dcx -Dcz -Dn -Dv -Dname -Dfmt`) |
 | `uview3d.jsh` | The same for any planet file (`-Dplanet -Dseed -Dms -Dzoom -Drw`, `-Dstart=lat,lon` for an Earth world's start place, e.g. China `35,105`); salt white, scree tan |
 | `topmap.jsh` | Fast top-down map of any planet, walls red (`-Dst` stride for big areas) |
+| `climateopts.jsh` | The Temperature and Rainfall settings: seed 777 made at each `-Dv="warmer:rain;..."`, land biome shares printed and `out/climate_<warmer>_<rain>.png` biome maps |
 | `alpsview.py` | Real mountains as blocks in uview3d's view at any block width: `python tools/alpsview.py name lat lon block_m` (Matterhorn 45.9763 7.6586; 600 = Medium x2, 76 = Huge x4, 15 = true shape) |
 | `mtntypes.jsh` + `mtncompare.py` | One spot per mountain type on a world (young range, arc volcano, old range, fault block, dome, plateau edge; `-Dplanet -Dseed -Dzoom -Dfmt -Dtypes -Dtag`) dumped to `out/type_*.f32`, then `python -X utf8 tools/mtncompare.py` renders each beside a real twin at Huge x4 with the numbers: `out/mtn_types.png` |
 | `mtndump.jsh` + `mtnstats.py` | Mountain shape in blocks, game against real: `mtndump.jsh` (uview3d's -D options, `-Dname`) writes the ground, `python -X utf8 tools/mtnstats.py game:out/x.f32 alps:lat,lon,block_m` prints ridge relief, slopes, relief within 32/128 blocks, valley spacing (format 121's target: Huge x4 Alps, ridges 14-17, slope 60-62, relief 61-75) |

@@ -168,6 +168,8 @@ public final class Terrain {
     static final int PLACER_CELLS = 24;     // cells downstream of a gold deposit its river carries gold
     static final float PLACER_GOLD = 0.04f; // share of the bed's blocks that are gold just below the deposit, thinning out downstream
     static final float TRAV_POOL = 4, TRAV_TOL = 4; // real blocks: each pool's length down the slope; most the land may stand off its pool's level, or the site gets none
+    static final int ICE_FLOOR_REACH = 16; // format 124: blocks either way the lowest rock under glacier ice is looked for: the valley floor it fills
+    static final float ICE_FILL = 48;     // format 124: blocks a glacier stands over its valley floor at most (~720 m, a great valley glacier); 24 left 2% of a high range under ice, 72 the old 60%
     static final int ICE_BLUR = 8;        // blocks: half-width of each of the two box means the rock is blurred by under glacier ice (format 56)
     static final float ICE_SUMMER_MAX = 15; // °C: summers this warm melt any glacier tongue that reaches them
     static final float LAKE_SILL = 0.25f;   // cells: width of the rock sill between two lakes at different levels
@@ -375,6 +377,7 @@ public final class Terrain {
     private final boolean zoomedValleys;  // valley relief capped per block of cell width, not per cell, and smoothed once at World scale 2+: format 121
     private final boolean ruggedRock;     // hard rock (collision belts, arcs) keeps steep ridges however low it stands: format 122
     private final boolean jaggedCrests;   // high crests broken into many summits and cols: format 123
+    private final boolean bareCrests;     // glacier ice fills the valleys up to a depth over their floor, ridges above it stand bare: format 124
     private final boolean ignimbrites;    // tuff under the soil of supervolcanoes' ignimbrite plains (sim): format 89
     private final float[] tuff;           // format 89: 0..1 per cell, how much of it a supervolcano's ignimbrite covers
     private final boolean chimneys;       // fairy chimneys on the ignimbrite's slopes; ash and tuff ground gullied and screed like bare ground: format 90
@@ -561,6 +564,7 @@ public final class Terrain {
         zoomedValleys = data.format >= 121;
         ruggedRock = data.format >= 122;
         jaggedCrests = data.format >= 123;
+        bareCrests = data.format >= 124;
         ignimbrites = data.format >= 89;
         chimneys = data.format >= 90;
         travertines = data.format >= 91;
@@ -1128,11 +1132,12 @@ public final class Terrain {
         }
         // From format 56 glacier ice stands at most ICE_DRAPE over the rock blurred ~2 ICE_BLUR wide: over the rock itself
         // (format 55) a step in the rock under the ice, which rockfall never wears down there, came through as a wall of ice.
-        float[] bed = null;
+        float[] bed = null, floor = null;
         for (int i = 0; blurredIce && bed == null && i < n * n; i++)
             if (cs[i].ice() != Column.NO_WATER) {
                 bed = new float[n * n];
                 for (int k = 0; k < n * n; k++) bed[k] = cs[k].ground();
+                floor = bareCrests ? boxMean(boxMean(boxMin(bed, n, ICE_FLOOR_REACH), n, ICE_BLUR), n, ICE_BLUR) : null; // format 124: the valley floor round, smoothed; reach 16 + 2 x 8 stays inside the tile margin
                 bed = boxMean(boxMean(bed, n, ICE_BLUR), n, ICE_BLUR);
             }
         Column[] tile = new Column[RELAX_TILE * RELAX_TILE];
@@ -1141,6 +1146,10 @@ public final class Terrain {
                 int i = x + m + (z + m) * n;
                 Column c = cs[i];
                 int ground = Math.round(hgt[i]), ice = bed == null || c.ice() == Column.NO_WATER ? c.ice() : Math.min(c.ice(), Math.round(bed[i] + ICE_DRAPE));
+                if (floor != null && ice != Column.NO_WATER) { // format 124: glaciers fill their valleys ICE_FILL deep at most; the ridges above stand bare
+                    ice = Math.min(ice, Math.round(floor[i] + ICE_FILL));
+                    if (c.water() != Column.NO_WATER && ice < c.water() + 2) ice = Column.NO_WATER; // never ice sunk under a river or lake: it stays open water
+                }
                 Cover cover = bare(c.cover()) && fallen[i] > SCREE_FALLEN ? Cover.SCREE : c.cover();
                 int spire = chimneys && c.water() == Column.NO_WATER && c.lava() == Column.NO_WATER && c.ice() == Column.NO_WATER ? chimney(cs, n, x0 - m, z0 - m, x0 + x, z0 + z) : 0;
                 if (spire > 0) {
@@ -1540,6 +1549,24 @@ public final class Terrain {
     }
 
     /** Mean of f over the (2r+1) square around each point of an n x n grid; edges average what they have. */
+    /** Format 124: the lowest value within r either way (a square), in two passes. */
+    private static float[] boxMin(float[] f, int n, int r) {
+        float[] rows = new float[n * n], out = new float[n * n];
+        for (int z = 0; z < n; z++)
+            for (int x = 0; x < n; x++) {
+                float lo = Float.MAX_VALUE;
+                for (int k = Math.max(0, x - r); k <= Math.min(n - 1, x + r); k++) lo = Math.min(lo, f[k + z * n]);
+                rows[x + z * n] = lo;
+            }
+        for (int z = 0; z < n; z++)
+            for (int x = 0; x < n; x++) {
+                float lo = Float.MAX_VALUE;
+                for (int k = Math.max(0, z - r); k <= Math.min(n - 1, z + r); k++) lo = Math.min(lo, rows[x + k * n]);
+                out[x + z * n] = lo;
+            }
+        return out;
+    }
+
     private static float[] boxMean(float[] f, int n, int r) {
         float[] rows = new float[n * n], out = new float[n * n];
         for (int z = 0; z < n; z++)

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Temperature and Rainfall settings** on the planet screen: make the whole planet up to 10 °C colder or warmer (more
+  taiga, tundra and glaciers, or more jungle and desert) and give it half to twice the rain (bigger or smaller deserts).
+- **Bare ridges over the glaciers**: high ranges are no longer buried under one smooth dome of ice; glaciers fill the
+  valleys and hollows and the rocky ridges and peaks stand above them (new worlds only).
 - **Jagged crests**: high ridgelines break into many small summits and notches instead of one smooth crest rising
   to a single peak (new worlds only).
 - **Rugged old ranges and volcanoes**: mountains of hard rock (old collision belts, volcanic arcs) keep steep ridges and
