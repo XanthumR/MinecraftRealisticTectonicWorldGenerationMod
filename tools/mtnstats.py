@@ -48,7 +48,7 @@ def stats(y):
     peak = (y == sw(np.pad(y, 4, mode='edge'), (9, 9)).max(axis=(2, 3))) & (y - sw(np.pad(y, 8, mode='edge'), (17, 17)).min(axis=(2, 3)) >= 8) & high
     summits = int(peak[8:-8, 8:-8].sum())  # not on the box's edge
     return {'summits': summits, 'ridges': (y - blur)[high].std(),  # the ridges and valleys alone, without the massif's own swell
-            'slope': deg[high].mean(), 'cliffs': np.mean(deg[high] > 70), 'relief32': np.median(relief(y, 32)[high]),
+            'slope': deg[high].mean(), 'cliffs': np.mean(deg[high] > 70), 'flat': np.mean(deg[high] < 20), 'relief32': np.median(relief(y, 32)[high]),
             'relief128': np.median(relief(y, 128)[high]), 'top': y.max() - 63, 'valleys': waves[int(np.argmax(power))]}
 
 

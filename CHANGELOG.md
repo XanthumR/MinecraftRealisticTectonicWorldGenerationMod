@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **No more river rims**: since the concave mountains, almost every river had a one-block step along its edge; river
+  banks now meet the water level again (new worlds only).
+- **More canyons on plateaus**: rivers crossing high plateaus of layered rock cut canyons in wetter climates too, not
+  only in deserts (new worlds only).
+- **Fewer, bigger plateau cliffs**: plateau edges no longer step down in a cliff every few dozen blocks; only the hard
+  rock layers stand as cliffs, the soft layers between weather to slopes with faint ledges, and a plateau's top layer
+  always ends in a cliff (new worlds only).
+- **Buttes and mesas**: in front of the cliffs of high, dry plateaus stand flat-topped outliers with sheer rock walls,
+  capped by the same rock layer as the plateau, the way Monument Valley's buttes were left behind (new worlds only).
 - **No mud rims along jungle rivers**: river banks in rainforests and swamps are mud only at the water's edge; the bank
   a block above the water is grass, instead of a dark strip of mud along every river (new worlds only).
 - **Temperature and Rainfall settings** on the planet screen: make the whole planet up to 10 °C colder or warmer (more
