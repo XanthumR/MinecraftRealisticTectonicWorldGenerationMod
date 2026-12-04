@@ -39,7 +39,9 @@ public final class Terrain {
     static final float WET_GORGE_BANK = 6;  // format 74: blocks of wall beyond the river's half width and the gorge's depth: walls ~45°, steepest in the middle
     static final float WET_GORGE_TAPER = 3; // format 74: blocks a wet gorge shallows per cell upstream of its steep reach, instead of ending at one tall fall
     static final float CANYON_HEIGHT = 15, CANYON_RAIN = 400; // dry uplands (blocks above sea, mm) where rivers cut canyons
+    static final float BANK_PAD = 0.3f; // format 129: blocks of river level a bank is held over: the water beside it, a little upstream, stands up to that much higher (0.2 let 2 more spill, 0 a rim on 82% of edges at 118's ceil)
     static final int CANYON_BENCHES = 4;
+    static final float TABLE_CANYON_RAIN = 1500; // format 128: mm of rain under which tableland rivers still cut canyons (fading over the last 500)
     static final float SHORE_BAND = 0.12f;          // land-mask units inland that count as the shore
     static final float DEEP_SEA = -1000;            // metres: deeper seas get the deep ocean biomes
     static final float MOUNTAIN_METRES = 1000, MEADOW_METRES = 1500, JAGGED_METRES = 3000;
@@ -116,6 +118,10 @@ public final class Terrain {
     static final float TABLE_RISER = 0.06f; // format 77: share of a bed's height the cliff below its bench takes; the bench the rest
     static final int BASE_REACH = 4; // format 80: cells round a spot on calm rock whose lowest ground is the base level its valleys cut down to
     static final float CALM_HILLS = 0.6f; // format 80: share of its height a calm plain still rolls with however shallow its valleys, low swells and old worn hills
+    static final int PLATEAU_REACH = 4; // format 127: cells either way whose highest smooth land sets a plateau's caprock (2 saw only the next step on a gentle slope)
+    static final float CLIFF_LEDGES = 0.2f, CLIFF_SHARE = 0.4f; // format 127: share of its step a soft bed keeps (faint ledges in a talus slope); chance a bed is hard and stands as a cliff (0.3 and 0.5 looked the same on the test escarpment)
+    static final float BUTTE_HARD = 8; // format 126: times as steep as plain rock a butte's walls may stand under rockfall
+    static final float BUTTE_REACH = 2, BUTTE_RARE = 0.2f, BUTTE_EDGE = 0.05f; // format 126: cells round looked at for the plateau a butte is left from; noise (-1.5..1.5) past which ground stands as a butte; its width over which the side rises (small: cliffs)
     static final float TABLE_LOW = 40, TABLE_HIGH = 70; // format 77: blocks above the sea where sedimentary land starts to stand as tableland, and fully
     static final float DOME_BEDS = 0.5f;    // format 107: dome lift where its beds are worn through to the granite core (Geology.DOME_CORE); hogbacks ring it outside
     static final float HOGBACK_STEP = 64;   // blocks between the hard beds that stand as hogbacks round a dome: two or three rings show, not a dozen
@@ -379,6 +385,10 @@ public final class Terrain {
     private final boolean jaggedCrests;   // high crests broken into many summits and cols: format 123
     private final boolean bareCrests;     // glacier ice fills the valleys up to a depth over their floor, ridges above it stand bare: format 124
     public final boolean wetMudOnly;      // tropical river banks mud only where level with the water; the dry bank above keeps the biome's ground: format 125
+    private final boolean buttes;         // outliers in front of a tableland's cliffs: buttes and mesas capped by the plateau's own bed: format 126
+    private final boolean oneCliff;       // tableland beds hard or soft: cliffs only where a hard bed crops out, talus slopes with faint ledges between; the caprock always a cliff: format 127
+    private final boolean tableCanyons;   // rivers on tableland cut canyons in wetter country too, not only under CANYON_RAIN: format 128
+    private final boolean levelBanks;     // format 118's bank guard holds a bank level with its river, not a block over it (a rim along every river): format 129
     private final boolean ignimbrites;    // tuff under the soil of supervolcanoes' ignimbrite plains (sim): format 89
     private final float[] tuff;           // format 89: 0..1 per cell, how much of it a supervolcano's ignimbrite covers
     private final boolean chimneys;       // fairy chimneys on the ignimbrite's slopes; ash and tuff ground gullied and screed like bare ground: format 90
@@ -421,6 +431,7 @@ public final class Terrain {
     private final CellMap<Horn> hornsByCell = new CellMap<>();
     private final float[] cliffy, barriers; // per cell, blurred: hard high coasts that end in cliffs, soft low ones with barrier islands
     private final float[] riverLevel;    // per cell: river water level in blocks; below the ground where a dry upland's river cut a canyon
+    private float[] plateauTop;          // format 127: per cell, the highest smooth land within PLATEAU_REACH cells: its caprock's level; null before
     private float[] footY, topY;         // format 118: per cell, the lowest river level and the highest land within CONCAVE_REACH cells; null before
     private final int[] mainDonor;       // per cell: the upstream neighbour bringing the most water, or -1
     private final float[] oasisField;    // per cell, 0-1: how readily a desert pool is spring-fed here (format 95), spread a cell out
@@ -567,6 +578,10 @@ public final class Terrain {
         jaggedCrests = data.format >= 123;
         bareCrests = data.format >= 124;
         wetMudOnly = data.format >= 125;
+        buttes = data.format >= 126;
+        oneCliff = data.format >= 127;
+        tableCanyons = data.format >= 128;
+        levelBanks = data.format >= 129;
         ignimbrites = data.format >= 89;
         chimneys = data.format >= 90;
         travertines = data.format >= 91;
@@ -691,6 +706,7 @@ public final class Terrain {
         riverLevel = groundY.clone();
         if (landforms) canyons();
         if (concave) feet();
+        if (oneCliff) plateauTops();
         cliffy = new float[w * h];
         barriers = new float[w * h];
         if (landforms) coastTypes();
@@ -1086,11 +1102,19 @@ public final class Terrain {
                 System.arraycopy(b, from + z * BASE_BLOCK, cs, ox + from + (oz + z) * n, to - from);
         });
         TILE_POOL.submit(blocks).join();
+        boolean butteTile = buttes && plateauRockNear(x0 - m, z0 - m, n); // most tiles have none: the check per column cost a quarter of rockfall's time
         for (int i = 0; i < n * n; i++) {
             hgt[i] = cs[i].ground();
             // Some rock stands steeper than other: hard beds and jointed rock vary over a few dozen blocks.
             double ux = (x0 - m + i % n) / (double) zoom, uz = (z0 - m + i / n) / (double) zoom;
             strength[i] = 1 + RELAX_HARDNESS * (0.7f * fine(ux, uz, 32, 73) + 0.3f * fine(ux, uz, 8, 74));
+        }
+        for (int i = n + 1; butteTile && i < n * n - n - 1; i++) { // format 126: a butte's caprock holds its walls up; only where rock could fall at all
+            float drop = 0;
+            for (int k : new int[]{1, -1, n, -n}) drop = Math.max(drop, hgt[i] - hgt[i + k]);
+            if (drop <= RELAX_TALUS * (1 - RELAX_HARDNESS)) continue;
+            double ux = (x0 - m + i % n) / (double) zoom, uz = (z0 - m + i / n) / (double) zoom, u = warpU(ux, uz), v = warpV(ux, uz);
+            strength[i] *= 1 + BUTTE_HARD * butteShare(ux, uz, u, v, cubic(groundY, u, v), new float[1]);
         }
         boolean[] fixed = new boolean[n * n]; // wet, icy or beside water: holds lakes and rivers in
         for (int i = 0; i < n * n; i++) {
@@ -1668,6 +1692,7 @@ public final class Terrain {
         if (faultBlocks) natural += grabens ? grabens(x, z, u, v, natural) : faultBlocks(x, z, u, v, natural);
         if (tiltBlocks) natural += tiltBlock(x, z, u, v, natural);
         if (tablelands) natural = tableland(x, z, u, v, natural, keep[0]);
+        if (buttes) natural = Math.max(natural, butte(x, z, u, v, natural, keep[0])); // format 126: also on the plain below, under tableland height
         natural = softCeiling(natural);
         // From format 22 volcano summits are sharpened here, as part of the land, so rivers cut through them later
         // instead of being buried by them.
@@ -1921,7 +1946,52 @@ public final class Terrain {
         share *= (1 - smoothstep(cubic(lakes, u, v) / 0.3f)) * (1 - smoothstep((natural - smooth - tableStep / 2) / (tableStep / 2)));
         float dip = SEA_Y + tableStep * fine(x, z, 2048, 81), bed = (natural - dip) / tableStep, k = (float) Math.floor(bed);
         float stair = dip + (k + smoothstep((bed - k) / TABLE_RISER)) * tableStep;
-        return natural + share * Math.clamp(stair - natural, 0, tableStep);
+        float raise = share * Math.clamp(stair - natural, 0, tableStep);
+        // Format 127: hard and soft beds. A real layer cake is not one rock repeated: thick hard beds (sandstones: the
+        // Vermilion, White and Pink Cliffs) stand as tall cliffs, the soft beds between (shales) weather to talus slopes with
+        // faint ledges. Each bed k (the same bed all along the plateau) is hard with CLIFF_SHARE's chance; a soft one keeps
+        // CLIFF_LEDGES of its step. Uneven stairs, not even ones.
+        // The topmost bed under a plateau's land is its caprock, always hard: the plateau stands because of it.
+        boolean caprock = oneCliff && k + 1 == (float) Math.floor((cubic(plateauTop, u, v) - dip) / tableStep);
+        return oneCliff ? natural + raise * (caprock || hash01((int) k * 0x2C1B3C6D + 913) < CLIFF_SHARE ? 1 : CLIFF_LEDGES) : natural + raise;
+    }
+
+    /**
+     * Format 126: outliers. A tableland's cliff does not wear back evenly: where its caprock is cut through it retreats in
+     * bays, and the pieces left standing on the plain in front keep the same caprock: buttes and small mesas (Monument
+     * Valley, the Grand Staircase's outliers), the nearer ones still joined to the cliff as points. In front of an edge
+     * where the land BUTTE_REACH cells round stands a bed or more higher, patches of 64- and 32-block noise rise to the
+     * highest bed top below that land, flat-capped with near-vertical sides; fewer the farther from the cliff. Only
+     * raises the ground, and not into lakes. Their caprock is hard: rockfall leaves their walls standing (relaxTile).
+     */
+    private float butte(double x, double z, double u, double v, float natural, float smooth) {
+        if (natural < SEA_Y + 2) return natural;
+        float[] cap = new float[1];
+        float stand = butteShare(x, z, u, v, smooth, cap);
+        return stand <= 0 || cap[0] - natural < tableStep / 2 ? natural : natural + stand * (cap[0] - natural);
+    }
+
+    /** Format 126: whether any cell round an n-block tile from real block (bx, bz) holds flat-lying beds (the warp moves cells under 2 cells). */
+    private boolean plateauRockNear(int bx, int bz, int n) {
+        int u0 = (int) Math.floor(originX + bx / (double) zoom / BLOCKS_PER_CELL) - 3, v0 = (int) Math.floor(originY + bz / (double) zoom / BLOCKS_PER_CELL) - 3;
+        int cells = n / zoom / BLOCKS_PER_CELL + 8;
+        for (int v = v0; v < v0 + cells; v++)
+            for (int u = u0; u < u0 + cells; u++)
+                if (sediment[cell(u, v)] > 0.01f) return true;
+        return false;
+    }
+
+    /** Format 126: how much of a butte stands at (x, z), 0..1, and in cap[0] the caprock level it rises to. */
+    private float butteShare(double x, double z, double u, double v, float smooth, float[] cap) {
+        float share = cubic(sediment, u, v) * (1 - smoothstep(cubic(lakes, u, v) / 0.3f));
+        if (share <= 0.01f) return 0;
+        float e = BUTTE_REACH, hi = Math.max(Math.max(cubic(groundY, u + e, v), cubic(groundY, u - e, v)), Math.max(cubic(groundY, u, v + e), cubic(groundY, u, v - e)));
+        float near = smoothstep((hi - smooth - tableStep) / tableStep); // a cliff a bed or more tall stands within reach
+        if (near <= 0) return 0;
+        float dip = SEA_Y + tableStep * fine(x, z, 2048, 81); // the beds as tableland lays them
+        cap[0] = dip + (float) Math.floor((hi - dip) / tableStep) * tableStep; // the plateau's caprock: the highest bed top under its land
+        float n = fine(x, z, 64, 160) + 0.5f * fine(x, z, 32, 161);
+        return share * Math.min(1, 2 * near) * smoothstep((n - BUTTE_RARE - 0.3f * (1 - near)) / BUTTE_EDGE); // sharp: cliffs round the cap
     }
 
     /**
@@ -2413,7 +2483,7 @@ public final class Terrain {
         // Province edges interfinger over a few dozen blocks instead of following the warped cell outline.
         Rock rock = Rock.of(data.rock[cell((int) Math.round(u + 0.4 * noise(x, z, 32, 8)), (int) Math.round(v + 0.4 * noise(x, z, 32, 9)))]);
         if (concave && water == Column.NO_WATER && river != NO_RIVER && river.edge() > 0 && river.edge() < 2 && river.y() >= SEA_Y)
-            ground = Math.max(ground, (int) Math.ceil(river.y())); // format 118: the bent land, then a glacial trough, left a bank under the water beside it
+            ground = Math.max(ground, (int) (levelBanks ? Math.floor(river.y() + BANK_PAD) : Math.ceil(river.y()))); // format 118: the bent land, then a glacial trough, left a bank under the water beside it; from 129 level with the water (which fills to floor(river.y)) unless the river nearly reaches the next block, not a block over it on every river
         // From format 38 a river waters its banks from below: through a desert it runs in a green strip (the Nile), wider
         // and greener the bigger the river.
         float big = wetBanks && river != NO_RIVER ? (float) Math.sqrt(Math.min(1, river.flow() / RIPARIAN_FLOW)) : 0;
@@ -2507,6 +2577,22 @@ public final class Terrain {
     }
 
     /** Format 118: each cell's valley floor (the lowest river level round it) and top (the highest land round it, plus the valleys' relief). */
+    /** Format 127: the highest smooth land within PLATEAU_REACH cells of each cell (a square, in two passes). */
+    private void plateauTops() {
+        float[] rows = new float[w * h];
+        plateauTop = new float[w * h];
+        for (int g = 0; g < w * h; g++) {
+            float hi = groundY[g];
+            for (int d = -PLATEAU_REACH; d <= PLATEAU_REACH; d++) hi = Math.max(hi, groundY[Math.floorMod(g % w + d, w) + g / w * w]);
+            rows[g] = hi;
+        }
+        for (int g = 0; g < w * h; g++) {
+            float hi = rows[g];
+            for (int d = -PLATEAU_REACH; d <= PLATEAU_REACH; d++) hi = Math.max(hi, rows[g % w + Math.clamp(g / w + d, 0, h - 1) * w]);
+            plateauTop[g] = hi;
+        }
+    }
+
     private void feet() {
         footY = new float[w * h];
         topY = new float[w * h];
@@ -2577,6 +2663,10 @@ public final class Terrain {
                 // deepens by the river's own fall with every cell upstream, as real canyons grow headward.
                 float want = Math.min(CANYON_MAX, CANYON_CUT * (groundY[g] - SEA_Y - CANYON_HEIGHT));
                 float dry = smoothstep((CANYON_RAIN - rain) / 150), big = smoothstep(data.flow[g] / (4 * CREEK_AREA));
+                // From format 128 flat-lying sandstone and limestone stand in canyon walls in wetter country too (the Blue
+                // Mountains, the Grand Canyon's runoff from wet highlands): on tableland the cut fades out only by TABLE_CANYON_RAIN.
+                if (tableCanyons && sediment != null)
+                    dry = Math.max(dry, sediment[g] * smoothstep((groundY[g] - SEA_Y - TABLE_LOW) / (TABLE_HIGH - TABLE_LOW)) * smoothstep((TABLE_CANYON_RAIN - rain) / 500));
                 // From format 74 rain does not stop the cut on limestone and marble: water sinks into them instead of
                 // wearing the slopes back, so a river steepened by uplift cuts a gorge whose walls stand (the Tarn, the
                 // Verdon, the Taurus). Only steep reaches cut, so the gorge starts at a knickpoint and grows headward.

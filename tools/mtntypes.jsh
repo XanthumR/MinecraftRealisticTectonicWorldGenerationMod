@@ -3,7 +3,7 @@ import com.realtectonics.sim.*;
 // for tools/mtncompare.py to set beside its real twin. -Dplanet -Dseed -Dzoom (-Dms -Drw as uview3d.jsh), -Dtypes=a,b only those, -Dtag appended to the file names. Types: young
 // (highest collision-belt cell), arc (the arc volcano standing highest over the ground 150 blocks round), old (a collision belt cell at 800-1,500 m with the most
 // relief round it, 10+ cells from any belt over 2,500 m), fault (the tallest tilted fault block, Terrain.tiltBlock),
-// dome (the tallest dome), plateau (basin rock at 1,400-2,200 m with the most relief round it: an escarpment).
+// dome (the tallest dome), plateau (dry basin rock 5x5 cells round, 900-2,200 m, under 500 mm, with the most relief: a stepped plateau's edge).
 var d = PlanetData.load(java.nio.file.Path.of(System.getProperty("planet"))); d.format = Integer.getInteger("fmt", d.format); // -Dfmt: build as that format
 var t = new Terrain(d, Long.getLong("seed", 777), Float.parseFloat(System.getProperty("ms", "1")), Integer.getInteger("zoom", 1), Float.parseFloat(System.getProperty("rw", "2")));
 int W = d.w, H = d.h, n = Integer.getInteger("n", 224);
@@ -21,7 +21,8 @@ var wu = Terrain.class.getDeclaredMethod("warpU", double.class, double.class); w
 best = 0; for (int c = 0; c < W * H; c++) { if (d.metres[c] <= 0 || d.backArc[c] > 0.05f) continue; int[] o = t.blockOf(c); double x = (o[0] + 16 * t.zoom) / (double) t.zoom, z = (o[1] + 16 * t.zoom) / (double) t.zoom; // unzoomed, as Terrain's own
   float up = (float) tilt.invoke(t, x, z, wu.invoke(t, x, z), wv.invoke(t, x, z), (float) (Terrain.SEA_Y + 40)); if (up > best) { best = up; fault = c; } }
 System.out.println("tallest tilted block " + best + " blocks");
-best = 0; for (int c = 0; c < W * H; c++) if (d.rock[c] == Rock.BASIN.ordinal() && d.metres[c] >= 1400 && d.metres[c] <= 2200 && relief.applyAsInt(c) > best) { best = relief.applyAsInt(c); plateau = c; }
+java.util.function.IntPredicate allBasin = c -> { for (int dy = -2; dy <= 2; dy++) for (int dx = -2; dx <= 2; dx++) { int y = c / W + dy; if (y < 0 || y >= H) return false; int k = Math.floorMod(c % W + dx, W) + y * W; if (d.rock[k] != Rock.BASIN.ordinal() || d.metres[k] <= 0) return false; } return true; };
+best = 0; for (int c = 0; c < W * H; c++) if (d.metres[c] >= 900 && d.metres[c] <= 2200 && d.precipitation[c] < 500 && relief.applyAsInt(c) > best && allBasin.test(c)) { best = relief.applyAsInt(c); plateau = c; } // dry basin rock all round: format 117's stepped plateaus
 int bpc = Terrain.BLOCKS_PER_CELL * t.zoom; // the arc volcano standing highest over its surroundings, as the terrain built it
 java.util.function.ToIntFunction<Volcano> vx = v -> t.blockOf((int) Math.floor(v.u()) % W)[0] + (int) ((v.u() - Math.floor(v.u())) * bpc), vz = v -> t.blockOf((int) Math.floor(v.v()) * W)[1] + (int) ((v.v() - Math.floor(v.v())) * bpc);
 Volcano arcV = d.volcanoes.stream().filter(v -> !v.hotspot() && !v.gone()).max(java.util.Comparator.comparingDouble(v -> { int x = vx.applyAsInt(v), z = vz.applyAsInt(v); return t.column(x, z).ground() - (t.column(x + 150, z).ground() + t.column(x - 150, z).ground() + t.column(x, z + 150).ground() + t.column(x, z - 150).ground()) / 4.0; })).orElse(null);
