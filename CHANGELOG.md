@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **No mud rims along jungle rivers**: river banks in rainforests and swamps are mud only at the water's edge; the bank
+  a block above the water is grass, instead of a dark strip of mud along every river (new worlds only).
 - **Temperature and Rainfall settings** on the planet screen: make the whole planet up to 10 °C colder or warmer (more
   taiga, tundra and glaciers, or more jungle and desert) and give it half to twice the rain (bigger or smaller deserts).
 - **Bare ridges over the glaciers**: high ranges are no longer buried under one smooth dome of ice; glaciers fill the

@@ -298,6 +298,10 @@ public final class TectonicChunkGenerator extends NoiseBasedChunkGenerator {
                 // Which way the ground faces: rising toward the south means a north face, shaded, where snow lasts.
                 boolean shaded = landTop(cols[i + 18]) > landTop(cols[i - 18]);
                 Surface s = glacier ? GRAVEL : surface(c, slope, wet);
+                // From format 125 a wet-tropics bank is mud only where it lies level with the water beside it: a bank standing a block
+                // over the river is dry ground, and its mud stood as a dark rim along every jungle river (x 12168 z -1225).
+                if (s == MUD && c.cover() == Terrain.Cover.BANK && !wet && RealTectonics.terrain().wetMudOnly && !levelWithWater(cols, i, c.ground()))
+                    s = c.biome() == Biome.MANGROVE ? MUD : GRASS; // the jungle floor's grass to the edge (the plain-land surface made it beach sand near the sea); mangrove ground is mud anyway
                 // Gameplay over realism (format 47): beds, bars, fans, moraines and scree lose their gray gravel patches.
                 // From format 53 the land ones get the biome's own ground, as if no gravel lay there, not coarse dirt.
                 if (!glacier && s == GRAVEL && RealTectonics.terrain().noGravel) s = wet ? BEACH : scree(c, slope) ? ROCK
@@ -834,6 +838,13 @@ public final class TectonicChunkGenerator extends NoiseBasedChunkGenerator {
             GRANITE_BED = {null, null, null, null, null, Blocks.GRANITE.defaultBlockState()},
             BASALT_BED = {null, null, null, null, null, Blocks.SMOOTH_BASALT.defaultBlockState()};
     private static final float COARSE_PATCH = -0.4f; // Terrain.patch above which grove and snowy taiga soil is coarse: most of it
+
+    /** Format 125: whether water beside column i stands as high as its ground: the bank's wet edge. */
+    private static boolean levelWithWater(Terrain.Column[] cols, int i, int ground) {
+        for (int n : new int[]{i - 1, i + 1, i - 18, i + 18})
+            if (cols[n].water() != Terrain.Column.NO_WATER && cols[n].water() >= ground) return true;
+        return false;
+    }
 
     private static boolean scree(Terrain.Column c, int slope) {
         return c.cover() == Terrain.Cover.SCREE && slope < CLIFF_STEP;
