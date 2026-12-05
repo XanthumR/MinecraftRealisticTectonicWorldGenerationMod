@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **More realistic mountain rain**: rain on mountains now follows Smith & Barstad's linear theory, so it falls on the
+  windward slopes and spills a little over the crest. The wettest spots no longer get 30,000 mm a year (Earth's record
+  is ~12,000), and climates match the real map a bit better on the Earth planet (new worlds only).
 - **No more river rims**: since the concave mountains, almost every river had a one-block step along its edge; river
   banks now meet the water level again (new worlds only).
 - **More canyons on plateaus**: rivers crossing high plateaus of layered rock cut canyons in wetter climates too, not

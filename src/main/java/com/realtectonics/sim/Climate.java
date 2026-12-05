@@ -11,7 +11,11 @@ public final class Climate {
     static final float EVAPORATION = 0.1f;       // per cell: how fast air over the sea saturates
     static final float RAINOUT = 0.015f;         // per cell: background rain from moist air, reaches ~1000 km inland
     static final float OROGRAPHIC = 0.00012f;    // per metre climbed: rain forced out of rising air
-    static final float TERRAIN_SMOOTHING = 0.3f; // air rises over a slope spread across ~3 cells, not at a coastal cliff
+    static final float TERRAIN_SMOOTHING = 0.3f; // air rises over a slope spread across ~3 cells, not at a coastal cliff (the monsoon and summer flows; the winds use upslope())
+    static final float MOIST_STABILITY = 0.01f;  // 1/s, buoyancy frequency: how stiffly the air resists being lifted (as DIVIDING_HEIGHT; 0.005, Smith & Barstad's moist value, let one-cell walls wring out 37,000 mm)
+    static final float CONDENSE_TIME = 3000, FALL_TIME = 3000; // s: lifted vapour takes this long to form cloud, and the cloud to fall as rain (Smith & Barstad give 1000-2000 at a 2 km grid; 3000 fits Köppen best on 40 km cells: tools/tune.sh 75.1 -> 75.9%)
+    static final float TRADES = 7, WESTERLIES = 10; // m/s, the prevailing winds' speed
+    static final float CIRCUMFERENCE = 4e7f;    // m round the planet at the equator
     static final float REFERENCE_WIDTH = 1024;   // cells round the planet the per-cell rates here were set for (Medium)
     static final float MM_PER_UNIT = 130000;     // calibration: wet equatorial coasts get ~2000 mm
     static final float BOUNDARY_CURRENT = 4;     // cells: warm western boundary currents hug their coast (Gulf Stream)
@@ -70,6 +74,7 @@ public final class Climate {
     final float[] seaAnomaly;           // °C ocean currents add to the sea surface
     private final float evaporation, rainout, seaCoupling, landCoupling, smoothing, flowMixing, mmPerUnit, boundaryCurrent, easternCurrent; // the rates for this planet's cell size
     private final int passes, reach;    // box blur passes and radius (cells) that spread as far as 4 passes of radius 1 do on the reference planet
+    private final float cellMetres;     // m a cell spans east-west
     final float[][] regime;             // per column, north then south: how fully a monsoon rules its tropics (monsoonRegime)
     final float[] flank;                // 0-1, the eastern flank of a subtropical high: winds toward the equator off a west coast (eastFlank)
 
@@ -90,6 +95,7 @@ public final class Climate {
         mmPerUnit = MM_PER_UNIT / s;
         boundaryCurrent = BOUNDARY_CURRENT / s;
         easternCurrent = EASTERN_CURRENT / s;
+        cellMetres = CIRCUMFERENCE / planet.scaleWidth;
         reach = Math.max(1, Math.round(1 / s)); // a pass of radius r spreads with variance r(r + 1)/3: match 4 of radius 1 at s = 1
         passes = Math.max(1, Math.round(8 / (s * s * reach * (reach + 1))));
         temperature = new float[w * h];
@@ -117,7 +123,8 @@ public final class Climate {
             for (int dir : new int[]{1, -1}) {
                 float share = dir > 0 ? westerly : 1 - westerly;
                 if (share == 0) continue;
-                float moisture = 0, felt = 0, marine = 0, continental = 0, land = 0, open = 1;
+                float moisture = 0, marine = 0, continental = 0, land = 0, open = 1;
+                float[] climb = upslope(planet, y, dir, dir > 0 ? WESTERLIES : TRADES);
                 float season = dir > 0 ? winterWesterlies : summerShare; // summer share of the rain these winds bring, at the coast
                 float inland = -CONTINENTAL * smoothstep(30, 60, abs); // far from any ocean, high-latitude winters win
                 for (int i = 0; i < 2 * w; i++) { // the first lap only spins up moisture, so the wrap seam is steady
@@ -148,8 +155,7 @@ public final class Climate {
                             if (i >= w) blocked[g] += share * turned;
                         }
                     }
-                    float rise = (ground - felt) * smoothing;
-                    felt += rise;
+                    float rise = climb[g % w];
                     float stable = Math.clamp(1 + STABILITY * Math.min(marine, 0), 0.3f, 1), band = dryBand + (wetBand - dryBand) * eastOcean[g % w]; // band() is linear in eastOcean
                     // Air sinking down a lee slope warms and stops raining (the föhn): rain shadows stay dry downwind.
                     float rain = Math.min(moisture, moisture * stable * (band * rainout + Math.max(0, rise) * OROGRAPHIC) / (1 + Math.max(0, -rise) * OROGRAPHIC * LEE_DRYING));
@@ -230,6 +236,63 @@ public final class Climate {
         }
         blurNorthSouth(extra);
         for (int g = 0; g < w * h; g++) precipitation[g] += Math.min(extra[g], LAKE_RAIN_MAX); // ponytail: a cap where a big lake's air climbs a range at once
+    }
+
+    /**
+     * Metres the air climbs (less where it sinks) per cell along row y, blowing dir (1 east) at u m/s: Smith & Barstad's
+     * linear theory of orographic rain (2004), along the row. Saturated air forced up a slope condenses, but the rising
+     * itself is a mountain wave: stable air partly flows round and over, so the lift is less than the slope and peaks
+     * upwind of it, the more so the deeper the moist layer (VAPOUR_HEIGHT); and the cloud takes CONDENSE_TIME to form and
+     * FALL_TIME to fall, drifting downwind meanwhile, so the rain spreads over the crest instead of all falling on its
+     * steepest cell. A one-cell 8 km wall had wrung a quarter of the sea air's water out at once (~33,000 mm a year).
+     * The planet wraps east-west, so the row is periodic and one FFT does it.
+     */
+    private float[] upslope(Planet planet, int y, int dir, float u) {
+        double[] re = new double[w], im = new double[w];
+        for (int x = 0; x < w; x++) re[x] = Math.max(0, Planet.metres(planet.height[x + y * w] - Planet.SEA_LEVEL));
+        fft(re, im);
+        double n2 = MOIST_STABILITY * MOIST_STABILITY;
+        for (int j = 0; j < w; j++) {
+            double k = 2 * Math.PI * (j <= w / 2 ? j : j - w) / (w * (double) cellMetres), sigma = dir * u * k, s2 = sigma * sigma;
+            if (k == 0) { re[j] = im[j] = 0; continue; }
+            // vertical wavenumber m: a wave that leans upwind (real) where the air is stable enough, one that dies away with height (imaginary) on short ridges
+            double mr = s2 < n2 ? Math.signum(sigma) * Math.abs(k) * Math.sqrt(n2 / s2 - 1) : 0, mi = s2 < n2 ? 0 : Math.abs(k) * Math.sqrt(1 - n2 / s2);
+            // i k dir cellMetres: climb per cell along the wind; over (1 - i m H)(1 + i sigma tc)(1 + i sigma tf)
+            double ar = 1 + mi * VAPOUR_HEIGHT, ai = -mr * VAPOUR_HEIGHT, b = sigma * CONDENSE_TIME, c = sigma * FALL_TIME;
+            double dr = ar * (1 - b * c) - ai * (b + c), di = ar * (b + c) + ai * (1 - b * c);
+            double taper = (1 + Math.cos(2 * Math.PI * j / w)) / 2; // a 1/4-1/2-1/4 smoothing: a cell-wide wall otherwise rings in one-cell stripes upwind
+            double nr = -k * dir * cellMetres * taper * im[j], ni = k * dir * cellMetres * taper * re[j], dd = dr * dr + di * di;
+            re[j] = (nr * dr + ni * di) / dd;
+            im[j] = (ni * dr - nr * di) / dd;
+        }
+        for (int j = 0; j < w; j++) im[j] = -im[j]; // inverse by conjugation
+        fft(re, im);
+        float[] climb = new float[w];
+        for (int x = 0; x < w; x++) climb[x] = (float) (re[x] / w);
+        return climb;
+    }
+
+    /** In-place radix-2 FFT; n a power of two (every planet width is). */
+    static void fft(double[] re, double[] im) {
+        int n = re.length;
+        for (int i = 1, j = 0; i < n; i++) {
+            int bit = n >> 1;
+            for (; (j & bit) != 0; bit >>= 1) j ^= bit;
+            j ^= bit;
+            if (i < j) { double t = re[i]; re[i] = re[j]; re[j] = t; t = im[i]; im[i] = im[j]; im[j] = t; }
+        }
+        for (int len = 2; len <= n; len <<= 1) {
+            double a = -2 * Math.PI / len, cr = Math.cos(a), ci = Math.sin(a);
+            for (int i = 0; i < n; i += len) {
+                double wr = 1, wi = 0;
+                for (int j = 0; j < len / 2; j++) {
+                    int p = i + j, q = p + len / 2;
+                    double tr = re[q] * wr - im[q] * wi, ti = re[q] * wi + im[q] * wr;
+                    re[q] = re[p] - tr; im[q] = im[p] - ti; re[p] += tr; im[p] += ti;
+                    double t = wr * cr - wi * ci; wi = wr * ci + wi * cr; wr = t;
+                }
+            }
+        }
     }
 
     /** A rate per reference cell as the same rate over s reference cells. */

@@ -42,4 +42,19 @@ class ClimateTest {
         }
         assertTrue(foot[1] > 10 * foot[0], "no low-level jet along the range: " + foot[1] + " mm with it, " + foot[0] + " without");
     }
+
+    @Test
+    void aCoastalWallInTheTradesRainsNoMoreThanEarthsWettestPlaces() {
+        int w = 1024, h = 512;
+        Planet p = new Planet(w, h, 8, 1);
+        // the trades blow west onto a short one-cell wall on the east coast (seed 777's 8 km wall out of the sea had ~33,000 mm)
+        for (int g = 0; g < w * h; g++) {
+            int x = g % w, y = g / w;
+            p.height[g] = x < 400 || x >= 800 ? Planet.OCEAN : x == 799 && Math.abs(y - h / 2) < 8 ? Planet.MAX_CRUST : Planet.CONTINENT;
+        }
+        Climate c = new Climate(p);
+        float wettest = 0;
+        for (int g = 0; g < w * h; g++) if (p.height[g] >= Planet.SEA_LEVEL) wettest = Math.max(wettest, c.precipitation[g]);
+        assertTrue(wettest < 15000, "orographic rain past Earth's record (~12,000 mm): " + wettest);
+    }
 }
