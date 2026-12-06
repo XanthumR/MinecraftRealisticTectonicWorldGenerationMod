@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Valleys on Large and Huge worlds**: mountains on Large and Huge worlds are now carved by water into branching
+  valleys and spurs like on Small and Medium ones, instead of the old noise (new worlds only; loading takes ~8 s longer).
 - **More realistic mountain rain**: rain on mountains now follows Smith & Barstad's linear theory, so it falls on the
   windward slopes and spills a little over the crest. The wettest spots no longer get 30,000 mm a year (Earth's record
   is ~12,000), and climates match the real map a bit better on the Earth planet (new worlds only).

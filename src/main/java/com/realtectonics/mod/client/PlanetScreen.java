@@ -231,7 +231,7 @@ public final class PlanetScreen extends Screen {
         }
         else if (shown != null) g.blit(RenderPipelines.GUI_TEXTURED, textureId, x, y, 0, 0, mapW, mapH, shown.data.w, shown.data.h, shown.data.w, shown.data.h);
         else g.fill(x, y, x + mapW, y + mapH, 0xFF101820);
-        String status = stale(shown) ? String.format(progress < PlanetData.PLATES_SHARE ? "Plates drifting... %d%%" : "Rivers, climate and biomes... %d%%", (int) (progress * 100))
+        String status = stale(shown) ? String.format(progress < PlanetData.PLATES_SHARE ? "Plates drifting... %d%%" : progress < 1 ? "Rivers, climate and biomes... %d%%" : "Carving valleys...", (int) (progress * 100))
                 : three ? "Drag: turn  |  right-drag: move  |  scroll: zoom  |  heights as the game builds them"
                 : String.format("Seed %d  |  %d%% land  |  highest peak %.1f km, y %d  |  + spawn", seed, Math.round(shown.landFraction * 100),
                 shown.peakMetres / 1000, Terrain.peakY(shown.peakMetres, settings.mountainScale()));
