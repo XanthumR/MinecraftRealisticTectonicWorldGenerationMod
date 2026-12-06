@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **No more round bowls along volcano chains**: an old volcano buried by its younger neighbour no longer has its crater
+  scooped into that neighbour's slope (new worlds only).
 - **Valleys on Large and Huge worlds**: mountains on Large and Huge worlds are now carved by water into branching
   valleys and spurs like on Small and Medium ones, instead of the old noise (new worlds only; loading takes ~8 s longer).
 - **More realistic mountain rain**: rain on mountains now follows Smith & Barstad's linear theory, so it falls on the
