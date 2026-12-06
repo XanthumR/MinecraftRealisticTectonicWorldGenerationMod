@@ -391,6 +391,7 @@ public final class Terrain {
     private final boolean tableCanyons;   // rivers on tableland cut canyons in wetter country too, not only under CANYON_RAIN: format 128
     private final boolean largeValleys;   // valleys on Large and Huge planets too: the whole planet on a coarser grid, regions the game asks for on VALLEY_STEP (Valleys): format 131
     private final boolean buriedCraters;  // a volcano a younger neighbour's flank buried keeps less of its crater, none under CRATER_FILLED depths: format 132
+    private final boolean coneFeet;       // a cone stands at most its own rise over the smooth land under it, so one on a plateau's edge lays no skirt at its base's height over the lowland: format 133
     private final boolean levelBanks;     // format 118's bank guard holds a bank level with its river, not a block over it (a rim along every river): format 129
     private final boolean ignimbrites;    // tuff under the soil of supervolcanoes' ignimbrite plains (sim): format 89
     private final float[] tuff;           // format 89: 0..1 per cell, how much of it a supervolcano's ignimbrite covers
@@ -601,6 +602,7 @@ public final class Terrain {
         ecotones = data.format >= 120;
         largeValleys = data.format >= 131;
         buriedCraters = data.format >= 132;
+        coneFeet = data.format >= 133;
         valleys = data.format >= 100 && (data.w <= VALLEY_WIDEST || largeValleys);
         raggedBadlands = data.format >= 101;
         lakeMouths = data.format >= 103;
@@ -1728,6 +1730,15 @@ public final class Terrain {
             if (blownFlanks && !c.collapsed && c.style != Volcano.TUYA) natural += hummocks(c, x, z);
             if (c.collapsed || c.legacy || d >= c.reach()) continue;
             float s = coneY(c, x, z) + rough * (1 + 0.02f * c.height), fade = open * overLake * smoothstep((float) ((c.reach() - d) / (0.1 * c.radius)));
+            // From format 133 a cone stands on its base, the land at its summit cell, only near the summit: toward its foot
+            // that gives way to the smooth land under it (as the square of the distance), and its own rise rides on that.
+            // One on a plateau's edge laid the base's level out over the lowland below to its full reach, raising it up
+            // to 360 blocks, and the ragged edge's noise broke that into towers (a player, x 13417 z -2100: a tuya on a
+            // 6 km plateau). Valleys round a cone on its own land are still buried, and islands keep their summits.
+            if (coneFeet) {
+                float foot = 1 - (float) Math.min(1, d / c.reach());
+                s = Math.min(s, keep[0] + Math.max(0, s - c.baseY) + Math.max(0, c.baseY - keep[0]) * foot * foot);
+            }
             if (naturalCones) // from format 97 the summit's edge ragged and soft, not a circle
                 fade = open * overLake * smoothstep((float) ((c.reach() * (0.88 + 0.12 * fine(x, z, 64, 111)) - d) / (0.25 * c.radius)));
             float gully = naturalCones && c.style == Volcano.NATURAL ? coneGully(c, x, z, d) : 0; // cut into the flank as it stands and the ideal cone alike

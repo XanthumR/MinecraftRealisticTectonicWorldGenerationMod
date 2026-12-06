@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **No more giant towers round volcanoes on high ground**: a volcano on a plateau's edge or a coast no longer spreads a flat
+  table out over the lowland or the sea below, which broke into rows of towers hundreds of blocks tall (new worlds only).
 - **No more round bowls along volcano chains**: an old volcano buried by its younger neighbour no longer has its crater
   scooped into that neighbour's slope (new worlds only).
 - **Valleys on Large and Huge worlds**: mountains on Large and Huge worlds are now carved by water into branching
