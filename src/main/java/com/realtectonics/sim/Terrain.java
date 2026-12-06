@@ -27,6 +27,7 @@ public final class Terrain {
     static final float WILD_CREEK_AREA = 60;  // smaller and every cell of a plain slope grows its own creek: a comb, not a network
     static final float HEAD_MIN = 0.15f, HEAD_TAPER = 0.7f; // format 104: a river's width at its spring, and the share of its first reach it takes to widen
     static final float CRATER_MAX_CUT = 3;  // format 105: depths of its own a crater may cut below the land at its middle (a summit standing over the rim is cut away)
+    static final float CRATER_BURIED = 0.5f, CRATER_FILLED = 2; // format 132: crater depths the land round a crater may stand over its own cone before the crater fades, and is gone (lone cones 0-1)
     static final float HEAD_RAGGED = 0.6f;    // format 104: share of their width a river's banks run in and out by at its spring, fading down its first reach
     static final float CREEK_AREA = 50;  // flow where a creek begins: rivers grow out of them instead of appearing full width
     static final int SPLINE_STEPS = 8;
@@ -389,6 +390,7 @@ public final class Terrain {
     private final boolean oneCliff;       // tableland beds hard or soft: cliffs only where a hard bed crops out, talus slopes with faint ledges between; the caprock always a cliff: format 127
     private final boolean tableCanyons;   // rivers on tableland cut canyons in wetter country too, not only under CANYON_RAIN: format 128
     private final boolean largeValleys;   // valleys on Large and Huge planets too: the whole planet on a coarser grid, regions the game asks for on VALLEY_STEP (Valleys): format 131
+    private final boolean buriedCraters;  // a volcano a younger neighbour's flank buried keeps less of its crater, none under CRATER_FILLED depths: format 132
     private final boolean levelBanks;     // format 118's bank guard holds a bank level with its river, not a block over it (a rim along every river): format 129
     private final boolean ignimbrites;    // tuff under the soil of supervolcanoes' ignimbrite plains (sim): format 89
     private final float[] tuff;           // format 89: 0..1 per cell, how much of it a supervolcano's ignimbrite covers
@@ -598,6 +600,7 @@ public final class Terrain {
         newBiomes = data.format >= 99;
         ecotones = data.format >= 120;
         largeValleys = data.format >= 131;
+        buriedCraters = data.format >= 132;
         valleys = data.format >= 100 && (data.w <= VALLEY_WIDEST || largeValleys);
         raggedBadlands = data.format >= 101;
         lakeMouths = data.format >= 103;
@@ -3060,8 +3063,12 @@ public final class Terrain {
         // From format 105 never more than CRATER_MAX_CUT depths below the land itself: the rim is the lowest of the ground round
         // the crater, so a small cone on a steep slope had its bowl cut to under its downhill side, a round shaft 300
         // blocks deep into the hill above, open only downhill (a player, x -11282 z -3633). Now it follows the slope.
-        if (realCraters) return Math.min(ground, Math.max(Math.round(rim - c.craterDepth * (1 - q) + Math.max(0, ground - rim) * q * q + wobble),
-                slopeCraters ? Math.round(ground - (CRATER_MAX_CUT * c.craterDepth - wobble) * (1 - q)) : Integer.MIN_VALUE));
+        // From format 132 a cone whose crater a younger neighbour's flank stands over (the land round it more than CRATER_BURIED
+        // depths over its own cone, as along a hotspot chain) keeps less of it, none past CRATER_FILLED: the neighbour's lava
+        // filled it. Before, a round bowl up to 75 blocks deep was cut into that flank, two or three in a row (a player, x 10432 z -4992).
+        float depth = c.craterDepth * (buriedCraters ? 1 - smoothstep((rim - coneY(c, c.x + c.craterRadius, c.z) - CRATER_BURIED * c.craterDepth) / ((CRATER_FILLED - CRATER_BURIED) * c.craterDepth)) : 1);
+        if (realCraters) return Math.min(ground, Math.max(Math.round(rim - depth * (1 - q) + Math.max(0, ground - rim) * q * q + wobble),
+                slopeCraters ? Math.round(ground - (CRATER_MAX_CUT * depth - wobble) * (1 - q)) : Integer.MIN_VALUE));
         // From format 26 a crater is only cut where this volcano is the land: where a neighbour in the chain or a
         // mountain stands higher, the crater ends against it instead of boring a round pit into it.
         // From format 31 it fades out over a crater's depth of rise, so it meets the neighbour as a slope, not a wall.
