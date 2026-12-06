@@ -259,7 +259,7 @@ public final class TectonicBiomeSource extends BiomeSource {
         }
         if (!terrain.undergroundBiomes || by > UNDER_TOP) return (Holder<net.minecraft.world.level.biome.Biome>) c.values[slot];
         if (c.ground[slot] == UNKNOWN) {
-            Terrain.Column col = terrain.column(bx, bz); // not relaxedColumn: spawn and structure searches would build a tile per spot
+            Terrain.Column col = terrain.coarseColumn(bx, bz); // not relaxedColumn nor fine valleys: spawn and structure searches would build a tile or region per spot
             c.ground[slot] = col.ground();
             c.rock[slot] = col.rock();
             c.volcanic[slot] = col.volcanic();

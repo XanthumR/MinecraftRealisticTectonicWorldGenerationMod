@@ -66,8 +66,8 @@ public final class Terrain {
     static final int GULLY_LOCAL = 4;                 // format 41: blocks around over which the surroundings' cut is averaged
     static final float GULLY_RELIEF = 4;              // format 41: blocks cut per block of stream power above the surroundings'
     static final int VALLEY_STEP = 4;                 // format 100: unzoomed blocks between the points valleys are eroded on (8 read as one smooth dome, 2 as spiky scree, and 71 s)
-    static final int VALLEY_WIDEST = 1024;            // format 100: cells round the widest planet that gets valleys (Medium). Large and Huge keep the massifs: a 4-block grid there
-                                                      // costs 4-16 times Medium's ~6 s and 330 MB, and a coarser one reads as smooth swells (Huge on 16 blocks: no better than the massifs)
+    static final int VALLEY_WIDEST = 1024;            // format 100: cells round the widest planet whose valleys erode in one piece on VALLEY_STEP (Medium). A 4-block grid over Large and Huge
+                                                      // costs 4-16 times Medium's ~6 s and 330 MB, and a coarser one alone reads as smooth swells, so they kept the massifs; from format 131 coarse + regions (Valleys)
     static final float VALLEY_ROUGH = 4;              // format 100: blocks of unevenness the water's routing sees (not the land's): drainage wanders
     static final float VALLEY_HIGH = 20;              // format 100: blocks of that height before the land counts as high (the massifs' own start)
     static final float VALLEY_DEPTH = 1.5f;          // format 111: times the relief valleys get within a cell: real belts have 400-1,500 m within 10 km, the game had 117-196 m (2x stood out too much, 3x read as needles)
@@ -388,6 +388,7 @@ public final class Terrain {
     private final boolean buttes;         // outliers in front of a tableland's cliffs: buttes and mesas capped by the plateau's own bed: format 126
     private final boolean oneCliff;       // tableland beds hard or soft: cliffs only where a hard bed crops out, talus slopes with faint ledges between; the caprock always a cliff: format 127
     private final boolean tableCanyons;   // rivers on tableland cut canyons in wetter country too, not only under CANYON_RAIN: format 128
+    private final boolean largeValleys;   // valleys on Large and Huge planets too: the whole planet on a coarser grid, regions the game asks for on VALLEY_STEP (Valleys): format 131
     private final boolean levelBanks;     // format 118's bank guard holds a bank level with its river, not a block over it (a rim along every river): format 129
     private final boolean ignimbrites;    // tuff under the soil of supervolcanoes' ignimbrite plains (sim): format 89
     private final float[] tuff;           // format 89: 0..1 per cell, how much of it a supervolcano's ignimbrite covers
@@ -596,7 +597,8 @@ public final class Terrain {
         deepCaves = data.format >= 98;
         newBiomes = data.format >= 99;
         ecotones = data.format >= 120;
-        valleys = data.format >= 100 && data.w <= VALLEY_WIDEST;
+        largeValleys = data.format >= 131;
+        valleys = data.format >= 100 && (data.w <= VALLEY_WIDEST || largeValleys);
         raggedBadlands = data.format >= 101;
         lakeMouths = data.format >= 103;
         riverHeads = data.format >= 104;
@@ -819,7 +821,8 @@ public final class Terrain {
                     deltasByCell.add(cell(c % w + dx, c / w + dy), delta);
         }
         // Last: the valleys sample the finished rivers and lakes.
-        valleyGrid = valleys ? new Valleys(this::valleyLand, w, h, BLOCKS_PER_CELL, originX, originY, VALLEY_STEP, zoom, zoomedValleys && zoom > 1 ? 1 : Valleys.SMOOTH,
+        int across = Math.max(1, w / VALLEY_WIDEST); // format 131: on Large and Huge the whole planet on a coarser grid, Medium's point count, and regions on VALLEY_STEP
+        valleyGrid = valleys ? new Valleys(this::valleyLand, w, h, BLOCKS_PER_CELL, originX, originY, VALLEY_STEP * across, across > 1 ? VALLEY_STEP : 0, zoom, zoomedValleys && zoom > 1 ? 1 : Valleys.SMOOTH,
                 c -> Math.min(hillRoom[c], groundY[c] - SEA_Y) > VALLEY_HIGH) : null;
     }
 
@@ -1060,7 +1063,7 @@ public final class Terrain {
     }
 
     /** Computed once per key: threads asking for one being computed wait for it instead of repeating it. */
-    private static <T> T cached(java.util.concurrent.ConcurrentHashMap<Long, java.util.concurrent.CompletableFuture<T>> map,
+    static <T> T cached(java.util.concurrent.ConcurrentHashMap<Long, java.util.concurrent.CompletableFuture<T>> map,
                                 java.util.concurrent.ConcurrentLinkedQueue<Long> order, int limit, int kx, int kz,
                                 java.util.function.Supplier<T> compute) {
         long key = (long) kx << 32 | (kz & 0xffffffffL);
@@ -1615,6 +1618,17 @@ public final class Terrain {
     /** The column at real block (x, z). */
     public Column column(int x, int z) {
         return column(x / (double) zoom, z / (double) zoom);
+    }
+
+    /** Whether the valleys have fine regions made per spot (format 131, Large and Huge). */
+    private boolean fineRegions() {
+        return valleyGrid != null && valleyGrid.fine > 0;
+    }
+
+    /** The column with the valleys' fine regions left out (format 131), for looks at spots all over the planet. */
+    public Column coarseColumn(int x, int z) {
+        Valleys.COARSE_ONLY.set(true);
+        try { return column(x, z); } finally { Valleys.COARSE_ONLY.set(false); }
     }
 
     /**
@@ -3453,6 +3467,8 @@ public final class Terrain {
     public int[] mapColors(boolean geology) {
         int[] rgb = new int[w * h], top = new int[w * h];
         IntStream.range(0, h).parallel().forEach(cy -> {
+            Valleys.COARSE_ONLY.set(true); // format 131: a pixel per cell needs no fine regions, and all of them would take minutes
+            try {
             for (int cx = 0; cx < w; cx++) {
                 int g = cx + cy * w, x = wrap(cx - originX) * blocksPerCell, z = (cy - originY) * blocksPerCell;
                 Column c = column(x, z);
@@ -3492,6 +3508,7 @@ public final class Terrain {
                 rgb[g] = c.lava() != Column.NO_WATER ? LAVA_COLOR : river ? WATER_COLOR : c.ice() != Column.NO_WATER && !geology ? GLACIER_COLOR
                         : geology ? c.rock().color : biome.color;
             }
+            } finally { Valleys.COARSE_ONLY.set(false); } // the pool's threads build game terrain too
         });
         for (int g = 0; g < rgb.length; g++) { // hillshade, light from the west
             int x = g % w, row = g - x;
@@ -3554,7 +3571,7 @@ public final class Terrain {
      * generator's time. Rockfall keeps biomes, so the answer is the same. Never works out a tile just for this.
      */
     public Biome biomeAtCached(int realX, int realZ) {
-        if (!richBiomes) return biomeAt(realX, realZ);
+        if (!richBiomes || fineRegions()) return biomeAt(realX, realZ); // a tile's biomes saw the fine valleys, biomeAt doesn't there
         Column c = ready(relaxedTiles, realX, realZ, RELAX_TILE);
         if (c == null) c = ready(baseBlocks, realX, realZ, BASE_BLOCK);
         return c != null ? c.biome() : biomeAt(realX, realZ);
@@ -3568,7 +3585,9 @@ public final class Terrain {
     }
 
     public Biome biomeAt(int realX, int realZ) {
-        if (richBiomes) return column(realX, realZ).biome(); // rivers and shores need the whole column
+        // rivers and shores need the whole column; format 131: without the fine valley regions, or the game's stronghold
+        // and structure searches across the world would build hundreds of them (a Large world stood a minute at 0%)
+        if (richBiomes) return (fineRegions() ? coarseColumn(realX, realZ) : column(realX, realZ)).biome();
         double x = realX / (double) zoom, z = realZ / (double) zoom, u = warpU(x, z), v = warpV(x, z);
         float y = cubic(groundY, u, v);
         for (Cone c : conesNear(x, z)) { // so a volcano's summit gets snow and peak biomes, not the plain below
