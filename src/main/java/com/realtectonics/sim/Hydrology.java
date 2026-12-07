@@ -41,6 +41,10 @@ public final class Hydrology {
     static final int PLATEAU_CALM = 5, PLATEAU_SPACING = 40; // format 117: cells a plateau's middle keeps from the coast; between plateau middles
     static final float DOME_METRES = 2500;      // how far a typical dome bowed the beds up at its middle (the Black Hills ~2.5 km; erosion takes about half back off the top)
     static final float VOLCANO_YOUTH = 0.33f;   // share of the erosion the volcanoes stand through: they are young beside the land
+    // Format 134: fresh lava is so cracked that rain soaks in instead of running off, so a volcano wears down only as it
+    // ages: Mauna Loa, still erupting, has no valleys; Kohala, long dead, is cut by amphitheatre valleys 1 km deep. Before,
+    // every cone eroded alike, and a young shield's one-cell gullies came out as round bowls 150 blocks across.
+    static final float YOUNG_LAVA = 0.1f;       // times the land's erosion rate on an erupting volcano's lava; rising to 1 as it dies
     static final float CAP_MIN = 300;       // format 117: metres uplifted platform stands at least before it has a caprock to protect it (the Colorado Plateau ~1.5-2 km)
     static final float CAP_THICK = 100; // format 117: metres of hard rock (sandstone, limestone) at the top of each bed, over its soft shale
     static final float CAP_BED = 250; // format 117: metres of each bed, hard over soft, stacked down through the platform (the Grand Staircase's)
@@ -89,6 +93,14 @@ public final class Hydrology {
     static final float FJORD_RELIEF = 350;      // metres within 3 cells: only valleys among mountains are fjords; lowland ones stay rivers
     public static final float GLACIER_AREA = 20; // flow that gathers enough ice to carve its own trough
     public static final byte GLACIATED = 1, FJORD = 2;
+    // Format 134: ice flows by the slope of its own surface, not its bed's, so a glacier can scour its bed below the land
+    // past its front, deepest where the most ice gathers; when it melts the hollow holds a lake: the Great Lakes, Como
+    // (425 m), Geneva (310), Loch Ness, Finland's thousands. Before, erosion stopped at each cell's receiver, as a
+    // river's does, so no glacier left a hollow and lakes stood a median 10 m deep.
+    // Only trunk glaciers (flow GLACIER_AREA, scaled down below it) dig: thin ice in the high side valleys just follows its bed.
+    static final float OVERDEEPEN = 300;        // metres at most the bed sinks below the land past the ice front
+    static final float ICE_STEP = 50;           // metres a bed may lie below the next cell down (~2.4°: an overdeepening's back slope)
+    static final float ICE_KEEL = 5;            // metres above the sea an inland bed stays, or it would join the ocean
 
     public final int w, h;
     public final float[] elevation; // relative to sea level
@@ -109,6 +121,8 @@ public final class Hydrology {
     private long routeSeed;         // for the random weights in wander()
     private int count;
     private float erodibility = ERODIBILITY;
+    private float[] iceFront;        // format 134: metres the land past each glacier cell's front stands, this pass
+    private float[] lavaRate;        // format 134: per cell, times the erosion rate of the volcano's rock on top; null before the cones or on Earth
     private float[] weakness;        // per cell, times faster the rock erodes: crushed along faults; null for all alike
     private float[] capTop, rockRate, capStrength; // format 117: metres the beds' top lay at (NaN: none); times faster the rock at the surface erodes this pass; the hard beds' patchy strength, ~1
 
@@ -220,6 +234,7 @@ public final class Hydrology {
         float[] beforeCones = null;
         int conesAt = (int) (iterations * (1 - VOLCANO_YOUTH));
         float[] uplift = beltUplift(planet);
+        if (!planet.earth) iceFront = new float[w * h]; // Earth's real lakes come from its data
         for (int i = 0; i < iterations; i++) {
             if (Thread.currentThread().isInterrupted()) throw new CancellationException();
             if (i == conesAt) beforeCones = buildCones(planet);
@@ -303,7 +318,7 @@ public final class Hydrology {
         for (Volcano v : planet.volcanoes())
             if (!v.gone()) volcanoes.add(v.withBase(Planet.metres(elevation[(int) v.u() + (int) v.v() * w])));
         // Overlapping cones blend with a smooth maximum, so neighbours in a chain merge without a straight crease.
-        float[] cones = new float[n], debris = new float[n];
+        float[] cones = new float[n], debris = new float[n], rate = new float[n];
         Arrays.fill(cones, Float.NaN);
         for (Volcano placed : volcanoes) {
             if (placed.supervolcano()) { // its magma pooled underground: no cone, but the ash flows of its eruption
@@ -313,6 +328,7 @@ public final class Hydrology {
             int cu = (int) placed.u(), cv = (int) placed.v();
             int style = placed.tuya(h) ? Volcano.TUYA : Volcano.NATURAL; // from format 97
             float radius = Volcano.NATURAL_LOBE_MAX * placed.radiusBlocks() / Terrain.BLOCKS_PER_CELL;
+            float dead = placed.hotspot() ? placed.age() / (float) Volcano.HOTSPOT_LIFETIME : placed.active() ? 0 : 1; // a shield dies as its plate carries it off the hotspot
             for (int dy = -(int) radius; dy <= radius; dy++)
                 for (int dx = -(int) radius; dx <= radius; dx++) {
                     double d = Math.hypot(dx, dy);
@@ -321,12 +337,17 @@ public final class Hydrology {
                     float s = placed.surfaceMetres(dx * Terrain.BLOCKS_PER_CELL, dy * Terrain.BLOCKS_PER_CELL, style);
                     if (style != Volcano.TUYA) debris[g] = Math.max(debris[g], Volcano.DEBRIS_THICK * placed.riseMetres() * (float) placed.debris(dx * Terrain.BLOCKS_PER_CELL, dy * Terrain.BLOCKS_PER_CELL));
                     if (s <= placed.baseMetres()) continue; // past this side's footprint
+                    if (Float.isNaN(cones[g]) || s > cones[g]) rate[g] = YOUNG_LAVA + (1 - YOUNG_LAVA) * dead; // the topmost cone's lava is what wears
                     cones[g] = Float.isNaN(cones[g]) ? s : smoothMax(cones[g], s, CONE_BLEND);
                 }
         }
         float[] before = elevation.clone();
         for (int g = 0; g < n; g++)
             if (!Float.isNaN(cones[g])) elevation[g] = Math.max(elevation[g], Planet.fromMetres(cones[g]));
+        if (!planet.earth) {
+            lavaRate = new float[n];
+            for (int g = 0; g < n; g++) lavaRate[g] = elevation[g] > before[g] ? rate[g] : 1;
+        }
         // From format 85 a blown volcano's debris avalanche lies on the land below its scar, valleys and all.
         for (int g = 0; g < n; g++)
             if (debris[g] > 0) elevation[g] = Planet.fromMetres(Planet.metres(elevation[g]) + debris[g]);
@@ -632,7 +653,7 @@ public final class Hydrology {
     private void creep() {
         float[] before = elevation.clone();
         for (int g = 0; g < before.length; g++) {
-            if (before[g] <= 0 || flow[g] > CHANNEL_AREA) continue; // river beds keep their cut
+            if (before[g] <= 0 || flow[g] > CHANNEL_AREA || iceFront != null && ice[g] != 0 && flow[g] > GLACIER_AREA) continue; // river beds keep their cut; format 134: glacier troughs too, the ice carries off what falls in
             int x = g % w, y = g / w;
             float sum = 0;
             for (int k = 0; k < 4; k++) {
@@ -726,9 +747,13 @@ public final class Hydrology {
         for (int i = 0; i < count; i++) {
             int c = order[i], r = receiver[c];
             if (r < 0) continue;
-            float dist = c % w == r % w || c / w == r / w ? 1 : 1.4142135f;
-            float f = erodibility * (ice[c] != 0 ? GLACIAL_EROSION : 1) * (weakness == null ? 1 : weakness[c]) * (rockRate == null ? 1 : rockRate[c]) * (float) Math.pow(flow[c], AREA_EXPONENT) / dist;
             float base = Math.max(elevation[r], 0); // rivers cut down to sea level, not below
+            if (iceFront != null && ice[c] != 0) {
+                float m = Planet.metres(base), share = Math.min(1, flow[c] / GLACIER_AREA), floor = (iceFront[c] = ice[r] != 0 ? iceFront[r] : m) - OVERDEEPEN * share;
+                base = Planet.fromMetres(Math.max(ICE_KEEL, Math.min(m, Math.max(m - ICE_STEP * share, floor))));
+            }
+            float dist = c % w == r % w || c / w == r / w ? 1 : 1.4142135f;
+            float f = erodibility * (ice[c] != 0 ? GLACIAL_EROSION : 1) * (weakness == null ? 1 : weakness[c]) * (rockRate == null ? 1 : rockRate[c]) * (lavaRate == null ? 1 : lavaRate[c]) * (float) Math.pow(flow[c], AREA_EXPONENT) / dist;
             elevation[c] = (elevation[c] + f * base) / (1 + f);
         }
     }
