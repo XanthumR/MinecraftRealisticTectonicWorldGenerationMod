@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Rift lakes like Baikal**: a couple of continents per world now have a stalled rift, a long trough sinking between
+  rising mountain ridges, holding a long, very deep lake (up to ~700 m, 130+ blocks; new worlds only).
 - **Glacial lakes**: big Ice Age glaciers now scour hollows into their valley floors, below the land at their
   front, so long, deep lakes like Como or Geneva lie in the valleys they left (new worlds only).
 - **No more round bowls in young volcanoes**: erupting volcanoes no longer have round, bowl-headed valleys cut into

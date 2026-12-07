@@ -39,6 +39,20 @@ public final class Hydrology {
     static final float PLATEAU_EDGE = 0.3f;     // format 117: of its radius, the rim over which a plateau rises to its full lift
     static final float PLATEAU_RAGGED = 0.25f;  // format 117: of its radius, how far its outline wanders in and out
     static final int PLATEAU_CALM = 5, PLATEAU_SPACING = 40; // format 117: cells a plateau's middle keeps from the coast; between plateau middles
+    // Format 135: stalled rifts (Baikal, Tanganyika, Malawi). Where a continent is pulled apart slowly, without tearing
+    // open into an ocean, the region swells over the hot mantle while the rift floor keeps sinking faster than the rivers
+    // fill it, in basins a few hundred km long between sills that sink little, each holding its own deep lake. The plates
+    // here tear a continent straight open (seed 777: 8 rift cells left at the end, all at coasts), so they are placed
+    // like domes and plateaus, and sink and swell through the erosion passes while the rivers and lakes work on them.
+    static final float STALLED_RIFTS = 2;      // on a Medium planet's worth of land
+    static final float RIFT_HALF_MIN = 6, RIFT_HALF_MAX = 10;   // cells, half a rift's length (Baikal 636 km: ~8.5)
+    static final float RIFT_HALF_WIDTH = 1.2f;  // cells, half the sinking floor's width (Baikal 80 km)
+    static final float RIFT_SWELL = 15;        // metres a pass the region round a stalled rift swells
+    static final float RIFT_SWELL_WIDTH = 5;    // cells either side the swell reaches
+    static final float RIFT_LIFT = 20;          // metres a pass the shoulders beside the floor rise, as the floor sinks (Baikal's ranges 1-2 km over the water)
+    static final float RIFT_SUBSIDE = 80;      // metres a pass a rift basin's middle sinks
+    static final float RIFT_SILL = 0.6f;        // share of that the sills between its basins sink
+    static final int RIFT_CALM = 3, RIFT_SPACING = 60; // cells the ends keep from the coast; between rift middles
     static final float DOME_METRES = 2500;      // how far a typical dome bowed the beds up at its middle (the Black Hills ~2.5 km; erosion takes about half back off the top)
     static final float VOLCANO_YOUTH = 0.33f;   // share of the erosion the volcanoes stand through: they are young beside the land
     // Format 134: fresh lava is so cracked that rain soaks in instead of running off, so a volcano wears down only as it
@@ -122,6 +136,7 @@ public final class Hydrology {
     private int count;
     private float erodibility = ERODIBILITY;
     private float[] iceFront;        // format 134: metres the land past each glacier cell's front stands, this pass
+    private float[] riftMove;        // format 135: metres a pass each cell of a stalled rift rises (swell) or sinks (floor); null for none
     private float[] lavaRate;        // format 134: per cell, times the erosion rate of the volcano's rock on top; null before the cones or on Earth
     private float[] weakness;        // per cell, times faster the rock erodes: crushed along faults; null for all alike
     private float[] capTop, rockRate, capStrength; // format 117: metres the beds' top lay at (NaN: none); times faster the rock at the surface erodes this pass; the hard beds' patchy strength, ~1
@@ -199,6 +214,7 @@ public final class Hydrology {
         }
         domes(planet, seed, shore, floor);
         plateaus(planet, seed, shore);
+        stalledRifts(seed, shore);
         int[] offshore = distanceFrom(g -> elevation[g] >= 0), trench = distanceFrom(g -> planet.subduction[g] > Planet.ARC_ACTIVITY);
         float[] breadth = Noise.fbm(w, h, planet.scaleWidth / 32, 4, new Random(seed * 13 + 5)), shelf = new float[n];
         for (int g = 0; g < n; g++) {
@@ -244,6 +260,7 @@ public final class Hydrology {
             erode();
             creep();
             if (uplift != null) for (int g = 0; g < uplift.length; g++) if (uplift[g] > 0 && elevation[g] > 0) elevation[g] = Math.min(Planet.MAX_CRUST - Planet.SEA_LEVEL, elevation[g] + uplift[g]);
+            if (riftMove != null) for (int g = 0; g < riftMove.length; g++) if (riftMove[g] != 0 && elevation[g] > 0) elevation[g] = Planet.fromMetres(Math.max(RIFT_KEEL, Planet.metres(elevation[g]) + riftMove[g]));
             progress.accept((i + 1) / (double) (iterations + 1));
         }
         if (beforeCones == null) beforeCones = buildCones(planet); // no erosion at all
@@ -709,6 +726,40 @@ public final class Hydrology {
                     elevation[g] = Planet.fromMetres(Planet.metres(elevation[g]) + p[5] * (lift - plateau[g])); // the beds lifted flat, a broad rim round them
                     plateau[g] = lift;
                 }
+    }
+
+    /** Format 135: chooses the stalled rifts and how fast each of their cells swells or sinks a pass (riftMove). */
+    private void stalledRifts(long seed, int[] shore) {
+        int n = w * h, want = Math.round(STALLED_RIFTS * n / (1024 * 512f));
+        Random rnd = new Random(seed * 67 + 17);
+        List<Integer> sites = new ArrayList<>();
+        for (int g = 0; g < n; g++) if (elevation[g] > 0 && shore[g] > RIFT_HALF_MAX + RIFT_CALM) sites.add(g);
+        java.util.Collections.shuffle(sites, rnd);
+        List<int[]> placed = new ArrayList<>();
+        for (int g : sites) {
+            if (placed.size() >= want) break;
+            boolean crowded = false;
+            for (int[] p : placed) { double dx = p[0] - g % w; dx -= w * Math.rint(dx / w); crowded |= Math.hypot(dx, p[1] - g / w) < RIFT_SPACING; }
+            if (crowded) continue;
+            placed.add(new int[]{g % w, g / w});
+            if (riftMove == null) riftMove = new float[n];
+            float half = RIFT_HALF_MIN + (RIFT_HALF_MAX - RIFT_HALF_MIN) * rnd.nextFloat(), angle = (float) (Math.PI * rnd.nextFloat());
+            float bend = half * 0.25f * (2 * rnd.nextFloat() - 1); // cells the ends curve aside: Baikal's crescent
+            int basins = 2 + rnd.nextInt(2), reach = (int) Math.ceil(1.3 * half + RIFT_SWELL_WIDTH);
+            double c = Math.cos(angle), s = Math.sin(angle);
+            for (int dy = -reach; dy <= reach; dy++)
+                for (int dx = -reach; dx <= reach; dx++) {
+                    int y = g / w + dy, cell = Math.floorMod(g % w + dx, w) + y * w;
+                    if (y < 0 || y >= h) continue;
+                    double along = (dx * c + dy * s) / half, across = dy * c - dx * s - bend * along * along;
+                    float swell = smoothstep((float) (1 - Math.hypot(along / 1.3, across / RIFT_SWELL_WIDTH)) / 0.5f);
+                    float floor = smoothstep((float) (1 - Math.abs(across) / RIFT_HALF_WIDTH) / 0.6f) * smoothstep((float) (1 - Math.abs(along)) / 0.2f);
+                    float basin = (float) (0.5 - 0.5 * Math.cos(Math.PI * basins * (along + 1))); // a hump per basin, sills between
+                    double out = Math.abs(across) - RIFT_HALF_WIDTH; // cells beyond the floor's edge: the footwalls rising
+                    float shoulder = out > 0 ? smoothstep((float) (1 - Math.abs(out - 1) / 1.5)) * smoothstep((float) (1.15 - Math.abs(along)) / 0.3f) : 0;
+                    riftMove[cell] += RIFT_SWELL * swell + RIFT_LIFT * shoulder - RIFT_SUBSIDE * floor * (RIFT_SILL + (1 - RIFT_SILL) * basin);
+                }
+        }
     }
 
     private static float smoothstep(float t) {
