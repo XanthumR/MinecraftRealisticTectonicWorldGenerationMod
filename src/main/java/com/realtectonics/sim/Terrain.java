@@ -222,6 +222,7 @@ public final class Terrain {
     static final float FAN_RADIUS = 90, FAN_SLOPE = 0.12f;           // blocks out from the apex, and fall per block
     static final double FAN_SPREAD = Math.toRadians(75);             // half-angle of the cone
     static final float SHORE_FULL = 0.15f, LAKE_TAPER = 40; // lake mask above which the shore stands at the surface; blocks it falls by the outer edge
+    static final float LAKE_METRES = 4;      // format 134: metres of a lake's depth per block, against 15 for the land's height at Mountains 1: lakes 3.75x as deep
     static final int POND_GRID = 128;                        // blocks: at most one pond per square this size
     static final float POND_RAIN = 450, POND_CHANCE = 0.3f, POND_LEVEL = 2, POND_BERM = 2; // mm a year; share of squares with a pond at most; blocks a rim may tilt
     static final float OASIS_RAIN = 250, OASIS_FLOW = 2, OASIS_WARM = 5; // format 95: mm a year below which springs make oases; flow (Hydrology.flow) a seep must gather, twice that for a sure one; °C below which the desert is polar (tundra), no oases
@@ -392,6 +393,7 @@ public final class Terrain {
     private final boolean largeValleys;   // valleys on Large and Huge planets too: the whole planet on a coarser grid, regions the game asks for on VALLEY_STEP (Valleys): format 131
     private final boolean buriedCraters;  // a volcano a younger neighbour's flank buried keeps less of its crater, none under CRATER_FILLED depths: format 132
     private final boolean coneFeet;       // a cone stands at most its own rise over the smooth land under it, so one on a plateau's edge lays no skirt at its base's height over the lowland: format 133
+    private final boolean deepLakes;      // a lake's depth under its water a block per LAKE_METRES, not per landMetresPerBlock: format 134
     private final boolean levelBanks;     // format 118's bank guard holds a bank level with its river, not a block over it (a rim along every river): format 129
     private final boolean ignimbrites;    // tuff under the soil of supervolcanoes' ignimbrite plains (sim): format 89
     private final float[] tuff;           // format 89: 0..1 per cell, how much of it a supervolcano's ignimbrite covers
@@ -603,6 +605,7 @@ public final class Terrain {
         largeValleys = data.format >= 131;
         buriedCraters = data.format >= 132;
         coneFeet = data.format >= 133;
+        deepLakes = data.format >= 134;
         valleys = data.format >= 100 && (data.w <= VALLEY_WIDEST || largeValleys);
         raggedBadlands = data.format >= 101;
         lakeMouths = data.format >= 103;
@@ -2097,6 +2100,9 @@ public final class Terrain {
             }
             boolean flooded = !standing && (lakeness > 0.5f || simCalderas && lakeness > SHORE_FULL && ground < (int) ly);
             if (flooded) {
+                // From format 134 the floor's depth under the water counts a block per LAKE_METRES, not per landMetresPerBlock as the
+                // land's height does (a Como 400 m deep: 100 blocks, not 27); the shore stays where it was, never into the bedrock.
+                if (deepLakes && ground < (int) ly - 1) ground = Math.max(MIN_Y + 8, Math.round((int) ly - 1 - ((int) ly - 1 - ground) * landMetresPerBlock / LAKE_METRES));
                 ground = Math.min(ground, (int) ly - 1 - Math.max(0, Math.round((lakeness - 0.5f) * 8)));
                 ground = Math.round(ground + kept * (uncut - ground)); // partly kept: dry land above the water, holding it in
                 if (ground < (int) ly) water = Math.max(water, (int) ly);

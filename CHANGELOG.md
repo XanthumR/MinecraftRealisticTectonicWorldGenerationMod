@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Glacial lakes**: big Ice Age glaciers now scour hollows into their valley floors, below the land at their
+  front, so long, deep lakes like Como or Geneva lie in the valleys they left (new worlds only).
+- **No more round bowls in young volcanoes**: erupting volcanoes no longer have round, bowl-headed valleys cut into
+  their flanks; fresh lava barely erodes, and volcanoes only get valleys as they die (new worlds only).
+- **Deeper lakes**: lake depth now counts 4 m per block instead of 15, so lakes are 3.75 times as deep as before;
+  the deepest on seed 777 goes down 158 blocks (new worlds only).
 - **No more giant towers round volcanoes on high ground**: a volcano on a plateau's edge or a coast no longer spreads a flat
   table out over the lowland or the sea below, which broke into rows of towers hundreds of blocks tall (new worlds only).
 - **No more round bowls along volcano chains**: an old volcano buried by its younger neighbour no longer has its crater
