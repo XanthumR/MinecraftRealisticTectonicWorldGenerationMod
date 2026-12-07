@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **No more river walls in lakes**: where a river ran on into a lake, its banks stood as a winding wall out into the
+  water, tall since lakes got deeper; now they go under with the lake (new worlds only).
 - **Rift lakes like Baikal**: a couple of continents per world now have a stalled rift, a long trough sinking between
   rising mountain ridges, holding a long, very deep lake (up to ~700 m, 130+ blocks; new worlds only).
 - **Glacial lakes**: big Ice Age glaciers now scour hollows into their valley floors, below the land at their

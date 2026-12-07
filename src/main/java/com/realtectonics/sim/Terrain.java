@@ -394,6 +394,7 @@ public final class Terrain {
     private final boolean buriedCraters;  // a volcano a younger neighbour's flank buried keeps less of its crater, none under CRATER_FILLED depths: format 132
     private final boolean coneFeet;       // a cone stands at most its own rise over the smooth land under it, so one on a plateau's edge lays no skirt at its base's height over the lowland: format 133
     private final boolean deepLakes;      // a lake's depth under its water a block per LAKE_METRES, not per landMetresPerBlock: format 134
+    private final boolean drownedBanks;   // a river's banks and base level inside a lake's flooded shallows go under with them, judged by the land before the river raised it: format 136
     private final boolean levelBanks;     // format 118's bank guard holds a bank level with its river, not a block over it (a rim along every river): format 129
     private final boolean ignimbrites;    // tuff under the soil of supervolcanoes' ignimbrite plains (sim): format 89
     private final float[] tuff;           // format 89: 0..1 per cell, how much of it a supervolcano's ignimbrite covers
@@ -606,6 +607,7 @@ public final class Terrain {
         buriedCraters = data.format >= 132;
         coneFeet = data.format >= 133;
         deepLakes = data.format >= 134;
+        drownedBanks = data.format >= 136;
         valleys = data.format >= 100 && (data.w <= VALLEY_WIDEST || largeValleys);
         raggedBadlands = data.format >= 101;
         lakeMouths = data.format >= 103;
@@ -2077,9 +2079,10 @@ public final class Terrain {
     /**
      * The lake's shores at a column near one (lakeness over 0.02, ly its level, sill a higher lake's when on the lip
      * between two): {ground, water, 1 if a salt flat}. Moved out of column() unchanged, to keep it small for the JIT.
-     * floor: the lowest a dry column may be cut to (format 93: a river bank's, else Integer.MIN_VALUE).
+     * floor: the lowest a dry column may be cut to (format 93: a river bank's, else Integer.MIN_VALUE). bare: the land
+     * before the river cut or raised it.
      */
-    private int[] lakeShore(float lakeness, float rain, float ly, float sill, int ground, int water, int floor) {
+    private int[] lakeShore(float lakeness, float rain, float ly, float sill, int ground, int water, int floor, int bare) {
         int salt = 0;
         if (!Float.isNaN(sill)) ground = Math.max(ground, Math.round(sill)); // the rock lip holding a higher lake above a lower one
         else if (!Float.isNaN(ly)) {
@@ -2098,8 +2101,12 @@ public final class Terrain {
                 ground = Math.min(ground, Math.round(ly - 1 + LAKE_SHORE_RISE * smoothstep((0.5f - lakeness) / (0.5f - SHORE_FULL))));
                 ground = Math.round(ground + kept * (uncut - ground));
             }
-            boolean flooded = !standing && (lakeness > 0.5f || simCalderas && lakeness > SHORE_FULL && ground < (int) ly);
+            // From format 136 by the land before the river: where a river runs on into a lake's shallows, base level and levees hold
+            // its banks at the water, so they stood dry, and from 134's deep floors as walls 25-40 blocks over them (seed 777, x -2880 z 2690).
+            int below = drownedBanks ? Math.min(ground, bare) : ground;
+            boolean flooded = !standing && (lakeness > 0.5f || simCalderas && lakeness > SHORE_FULL && below < (int) ly);
             if (flooded) {
+                ground = below;
                 // From format 134 the floor's depth under the water counts a block per LAKE_METRES, not per landMetresPerBlock as the
                 // land's height does (a Como 400 m deep: 100 blocks, not 27); the shore stays where it was, never into the bedrock.
                 if (deepLakes && ground < (int) ly - 1) ground = Math.max(MIN_Y + 8, Math.round((int) ly - 1 - ((int) ly - 1 - ground) * landMetresPerBlock / LAKE_METRES));
@@ -2333,7 +2340,7 @@ public final class Terrain {
             sill = near[1];
         }
         if (!Float.isNaN(ly)) { // the shores, in their own method: column() must stay under the JIT's 8,000 bytes
-            int[] lake = lakeShore(lakeness, rain, ly, sill, ground, water, lakeBanks && river.edge > 0 && river.edge < 1.5f ? ry - 1 : Integer.MIN_VALUE);
+            int[] lake = lakeShore(lakeness, rain, ly, sill, ground, water, lakeBanks && river.edge > 0 && river.edge < 1.5f ? ry - 1 : Integer.MIN_VALUE, Math.round(natural));
             ground = lake[0];
             water = lake[1];
             if (lake[2] != 0) cover = Cover.SALT;
