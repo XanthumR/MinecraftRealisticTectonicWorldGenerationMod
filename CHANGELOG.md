@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Broader mountains**: big ranges now stand as wide massifs with several summits instead of one thin cone,
+  with fewer sheer walls and more slopes you can walk; made for the look in game, where heights are stretched 20-80x
+  (new worlds only).
 - **Sharp mountain ridges**: mountains now rise to sharp crests and knife-edge ridges instead of rounded domes, at
   every world size and scale; lone spikes still get worn down (new worlds only).
 - **No more sandstone stripes**: sedimentary rock is now layered stone with the odd white calcite bed instead of

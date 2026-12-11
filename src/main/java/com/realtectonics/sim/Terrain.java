@@ -53,6 +53,8 @@ public final class Terrain {
     static final float SCREE_REACH = 12, SCREE_RISE = 12, SCREE_ABOVE = 40; // real blocks to look for a wall above; blocks it must rise in that reach; scree only this high above the sea
     static final float TALUS_SLOPE = 1.5f, TALUS_ABOVE = 20; // blocks up per block across a cell: steeper sheds (56°); land this far above the sea only
     static final int TALUS_PASSES = 60;
+    static final float BROAD_TALUS_SLOPE = 1;        // format 138: blocks up per block across a cell before it sheds (45°): at 1.5 a one-cell crest stood as a lone cone, 20-80x as steep as real (the user: "slim and spiky")
+    static final float BROAD_VALLEYS = 0.7f;         // format 138: times Valleys' relief kept: cliff-steep (4+ blocks a step) high ground 12% -> 6% on a Large x2 range
     static final float TALUS_MASSIF_RELIEF = 80, MASSIF_MEAN = 1.1f, RIDGE_CAP = 30; // format 19: smaller massif relief, centred; ridged detail capped in blocks
     static final int FOOTHILL_REACH = 3;          // cells: how far away a range still raises foothills
     static final float FOOTHILL_MAX = 24, FOOTHILL_SHARE = 0.2f; // blocks of foothill relief at most, and as a share of the range above
@@ -385,6 +387,7 @@ public final class Terrain {
     private final boolean concave;        // mountains concave from valley floor to summit, not swelling domes: format 118
     private final boolean zoomedValleys;  // valley relief capped per block of cell width, not per cell, and smoothed once at World scale 2+: format 121
     private final boolean sharpRidges;    // Valleys' creep leaves crests sharp, rounds only lone spikes: format 137
+    private final boolean broadMassifs;   // cells shed past 45°, valleys 0.7x: broad massifs instead of one-cell cones, for the look in game: format 138
     private final boolean ruggedRock;     // hard rock (collision belts, arcs) keeps steep ridges however low it stands: format 122
     private final boolean jaggedCrests;   // high crests broken into many summits and cols: format 123
     private final boolean bareCrests;     // glacier ice fills the valleys up to a depth over their floor, ridges above it stand bare: format 124
@@ -585,6 +588,7 @@ public final class Terrain {
         concave = data.format >= 118;
         zoomedValleys = data.format >= 121;
         sharpRidges = data.format >= 137;
+        broadMassifs = data.format >= 138;
         ruggedRock = data.format >= 122;
         jaggedCrests = data.format >= 123;
         bareCrests = data.format >= 124;
@@ -1707,7 +1711,7 @@ public final class Terrain {
         // Massifs: a range is many peaks, spurs and deep valleys, not one dome. Ridged relief at the 128-512 block
         // scale, growing with height, so plains stay calm and the highest ranges are cut the deepest.
         float ridgeline = 0;
-        if (valleyGrid != null) natural += valleyGrid.at(x, z); // format 100: the massifs as the water cut them
+        if (valleyGrid != null) natural += (broadMassifs ? BROAD_VALLEYS : 1) * valleyGrid.at(x, z); // format 100: the massifs as the water cut them
         else if (massifs && Math.min(room, natural - SEA_Y) > 20) {
             ridgeline = ridgeline(x, z);
             float high = Math.min(room, natural - SEA_Y), relief = Math.min(talus ? TALUS_MASSIF_RELIEF : MASSIF_RELIEF, MASSIF_SHARE * high) * smoothstep((high - 20) / 60);
@@ -2981,7 +2985,7 @@ public final class Terrain {
      * no river is dammed and no coast moves.
      */
     private void talus() {
-        float limit = TALUS_SLOPE * blocksPerCell;
+        float limit = (broadMassifs ? BROAD_TALUS_SLOPE : TALUS_SLOPE) * blocksPerCell;
         boolean[] fixed = new boolean[w * h];
         for (int g = 0; g < w * h; g++)
             fixed[g] = data.metres[g] < 0 || data.flow[g] >= CREEK_AREA || !Float.isNaN(data.lakeMetres[g]);
