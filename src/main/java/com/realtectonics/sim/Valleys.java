@@ -41,16 +41,14 @@ final class Valleys {
     private final float[] delta;             // per slot's points: blocks over the planet's smooth surface
     private final Land land;
     final int fine, smooth, zoom;    // format 131: unzoomed blocks between the fine level's points (0: none)
+    private final boolean ridges;    // format 137: creep leaves crests sharp (creep())
     private final java.util.concurrent.ConcurrentHashMap<Long, java.util.concurrent.CompletableFuture<float[]>> regions = new java.util.concurrent.ConcurrentHashMap<>();
     private final java.util.concurrent.ConcurrentLinkedQueue<Long> regionOrder = new java.util.concurrent.ConcurrentLinkedQueue<>();
 
-    Valleys(Land land, int cellsW, int cellsH, int blocksPerCell, int originX, int originY, int step, int zoom, int smooth, java.util.function.IntPredicate highCell) {
-        this(land, cellsW, cellsH, blocksPerCell, originX, originY, step, 0, zoom, smooth, highCell);
-    }
-
-    /** fine: format 131's regional level, its points that many unzoomed blocks apart (0: none). */
-    Valleys(Land land, int cellsW, int cellsH, int blocksPerCell, int originX, int originY, int step, int fine, int zoom, int smooth, java.util.function.IntPredicate highCell) {
+    /** fine: format 131's regional level, its points that many unzoomed blocks apart (0: none). ridges: format 137's sharp crests (creep). */
+    Valleys(Land land, int cellsW, int cellsH, int blocksPerCell, int originX, int originY, int step, int fine, int zoom, int smooth, boolean ridges, java.util.function.IntPredicate highCell) {
         this.step = step;
+        this.ridges = ridges;
         this.land = land;
         this.fine = fine;
         this.smooth = smooth;
@@ -174,17 +172,31 @@ final class Valleys {
             System.arraycopy(delta, 0, old, 0, n);
             java.util.stream.IntStream.range(0, n).parallel().forEach(i -> {
                 if (kind[i] == 2) return;
-                float total = 2 * old[i], weight = 2;
+                float total = 2 * old[i], weight = 2, top = -Float.MAX_VALUE, second = -Float.MAX_VALUE;
                 for (int d = 0; d < 8; d++) {
                     int j = neighbour(i, d, tileOfSlot);
                     if (j < 0) continue;
                     float w = d < 4 ? 1 : 0.5f;
                     total += w * old[j];
                     weight += w;
+                    if (old[j] > top) { second = top; top = old[j]; } else if (old[j] > second) second = old[j];
                 }
-                delta[i] = total / weight;
+                delta[i] = creep(old[i], total / weight, second);
             });
         }
+    }
+
+    /**
+     * A point's height after a round of creep: the mean round it. Format 137: a point stands lowered no further than its
+     * second-highest neighbour, so a crest (two neighbours along it as high) stays a sharp edge while a lone spike still
+     * comes down; hollows fill as before. Soil creep rounds hilltops over a few hundred metres, and a point here is
+     * 1.2-4.9 km of real ground on every planet size and World scale, so real crests at this spacing are edges: averaging
+     * them made every range a smooth dome (crest sharpness 0.53 against 1.6-2.4 for the Himalaya, Alps and Smokies at
+     * the same block width, at x1 and x4 alike); no creep at all stood every point up as a needle at World scale 4.
+     * Only on the level holding the whole relief (Medium's one, Large and Huge's coarse one), not format 131's regions.
+     */
+    private float creep(float self, float mean, float second) {
+        return ridges ? Math.max(mean, Math.min(self, second)) : mean;
     }
 
     /** Cubic B-spline weight at distance t (|t| < 2): smooth to the second derivative, so the mean leaves no edges. */
@@ -383,7 +395,7 @@ final class Valleys {
             for (int k = 0; k < n; k++) {
                 int kx = k % m, kz = k / m;
                 if (kind[k] == 2 || kx == 0 || kz == 0 || kx == m - 1 || kz == m - 1) continue;
-                float total = 2 * level[k], weight = 2;
+                float total = 2 * level[k], weight = 2; // plain creep: this level holds only what the coarse can't (high-passed), whose tops kept sharp stood every small bump up as a cone (format 137 on a Large x2 world)
                 for (int d = 0; d < 8; d++) { float w = d < 4 ? 1 : 0.5f; total += w * level[k + DX[d] + DZ[d] * m]; weight += w; }
                 result[k] = total / weight;
             }

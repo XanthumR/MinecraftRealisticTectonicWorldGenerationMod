@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Sharp mountain ridges**: mountains now rise to sharp crests and knife-edge ridges instead of rounded domes, at
+  every world size and scale; lone spikes still get worn down (new worlds only).
+- **No more sandstone stripes**: sedimentary rock is now layered stone with the odd white calcite bed instead of
+  yellow sandstone bands across every hillside and cliff (deserts and badlands keep their terracotta; new worlds only).
+- **Smoother map on Large and Huge worlds**: hovering over the map no longer lags.
+
 - **No more river walls in lakes**: where a river ran on into a lake, its banks stood as a winding wall out into the
   water, tall since lakes got deeper; now they go under with the lake (new worlds only).
 - **Rift lakes like Baikal**: a couple of continents per world now have a stalled rift, a long trough sinking between

@@ -272,7 +272,7 @@ public final class MapScreen extends Screen {
             if (view.onMap(m[0], m[1])) g.fill((int) m[0] - 3, (int) m[1] - 3, (int) m[0] + 3, (int) m[1] + 3, 0xFFFFE040);
         }
         if (hover != null) {
-            int hy = t.column(hover[0], hover[1]).ground(); // the ground under the cursor, as the game builds it
+            int hy = t.coarseColumn(hover[0], hover[1]).ground(); // the ground under the cursor without Large/Huge's fine valley regions: column() built one per new spot, ~0.9 s a frame while the mouse moved
             g.drawCenteredString(font, String.format("x %d, z %d, y %d (%,.0f m)%s  |  right-click to teleport, shift-click to measure", hover[0], hover[1], hy, t.toMetres(hy),
                     mark == null ? "" : String.format("  |  %,d blocks from the mark", view.distance(mark, hover))), width / 2, y0 + mapH + 18, 0xAAAAAA);
         }

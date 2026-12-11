@@ -337,6 +337,7 @@ public final class Terrain {
     private final boolean activeSummits;  // an erupting volcano's summit buries the massif's ridges round its crater: format 45
     private final boolean baseLevel;      // block-scale relief never digs below the nearest river's surface: format 46
     public final boolean noGravel;        // no gravel on top (the user: realistic, but it looks bad in play): sand under water, coarse dirt or stone on land: format 47
+    public final boolean stoneBasins;     // basin rock layered stone and calcite, no sandstone bands (the user: they look odd): format 137
     private final boolean openMouths;     // a river's channel reaches land that rounds to sea level, so no dry sand line parts it from the sea: format 48
     private final boolean noDeltas;       // no deltas (the user: they look weird, thin marsh fingers between wide channels): format 49
     private final boolean openChannels;   // a river's channel runs on past the coastline at its depth, not into the beach's ramp: format 50
@@ -383,6 +384,7 @@ public final class Terrain {
     private final boolean mesaWoods;      // badlands this high are wooded on top, cooler and wetter than the lowland: format 117
     private final boolean concave;        // mountains concave from valley floor to summit, not swelling domes: format 118
     private final boolean zoomedValleys;  // valley relief capped per block of cell width, not per cell, and smoothed once at World scale 2+: format 121
+    private final boolean sharpRidges;    // Valleys' creep leaves crests sharp, rounds only lone spikes: format 137
     private final boolean ruggedRock;     // hard rock (collision belts, arcs) keeps steep ridges however low it stands: format 122
     private final boolean jaggedCrests;   // high crests broken into many summits and cols: format 123
     private final boolean bareCrests;     // glacier ice fills the valleys up to a depth over their floor, ridges above it stand bare: format 124
@@ -540,6 +542,7 @@ public final class Terrain {
         activeSummits = data.format >= 45;
         baseLevel = data.format >= 46;
         noGravel = data.format >= 47;
+        stoneBasins = data.format >= 137;
         openMouths = data.format >= 48;
         noDeltas = data.format >= 49;
         openChannels = data.format >= 50;
@@ -581,6 +584,7 @@ public final class Terrain {
         mesaWoods = data.format >= 117;
         concave = data.format >= 118;
         zoomedValleys = data.format >= 121;
+        sharpRidges = data.format >= 137;
         ruggedRock = data.format >= 122;
         jaggedCrests = data.format >= 123;
         bareCrests = data.format >= 124;
@@ -832,7 +836,7 @@ public final class Terrain {
         }
         // Last: the valleys sample the finished rivers and lakes.
         int across = Math.max(1, w / VALLEY_WIDEST); // format 131: on Large and Huge the whole planet on a coarser grid, Medium's point count, and regions on VALLEY_STEP
-        valleyGrid = valleys ? new Valleys(this::valleyLand, w, h, BLOCKS_PER_CELL, originX, originY, VALLEY_STEP * across, across > 1 ? VALLEY_STEP : 0, zoom, zoomedValleys && zoom > 1 ? 1 : Valleys.SMOOTH,
+        valleyGrid = valleys ? new Valleys(this::valleyLand, w, h, BLOCKS_PER_CELL, originX, originY, VALLEY_STEP * across, across > 1 ? VALLEY_STEP : 0, zoom, zoomedValleys && zoom > 1 ? 1 : Valleys.SMOOTH, sharpRidges,
                 c -> Math.min(hillRoom[c], groundY[c] - SEA_Y) > VALLEY_HIGH) : null;
     }
 
