@@ -119,6 +119,8 @@ public final class TectonicChunkGenerator extends ChunkGenerator {
             {DEEPSLATE, STONE, CALCITE, TUFF, DEEPSLATE, STONE, ANDESITE},                          // OROGEN
             {ANDESITE, ANDESITE, TUFF, STONE, BASALT, DIORITE, STONE},                              // ARC
             {SANDSTONE, STONE, CALCITE, SANDSTONE, STONE, Blocks.SMOOTH_SANDSTONE.defaultBlockState(), STONE}}; // BASIN
+    /** Format 137: basin beds without sandstone; yellow bands across every hillside and cliff looked odd in game (the user). Same length, so calcite keeps its beds. */
+    private static final BlockState[] STONE_BASIN_LAYERS = {STONE, STONE, CALCITE, STONE, STONE, STONE, STONE};
     private static final BlockState[] ARID_LAYERS = {
             Blocks.TERRACOTTA.defaultBlockState(), Blocks.DYED_TERRACOTTA.orange().defaultBlockState(), Blocks.DYED_TERRACOTTA.yellow().defaultBlockState(),
             Blocks.TERRACOTTA.defaultBlockState(), Blocks.DYED_TERRACOTTA.red().defaultBlockState(), Blocks.DYED_TERRACOTTA.white().defaultBlockState(),
@@ -663,7 +665,7 @@ public final class TectonicChunkGenerator extends ChunkGenerator {
             return (hash & 3) == 0 ? CALCITE : TUFF; // pale tuff, whiter beds (format 89; fairy chimneys from 90)
         // Terracotta bands belong to deserts and canyon walls (the badlands look); savanna keeps its own rock.
         boolean arid = (badlands(c.biome()) || c.biome() == Biome.DESERT || c.cover() == Terrain.Cover.CLIFF && c.biome() == Biome.SAVANNA) && y > c.ground() - ARID_DEPTH;
-        BlockState[] layers = arid ? ARID_LAYERS : PROVINCE_LAYERS[c.rock().ordinal()];
+        BlockState[] layers = arid ? ARID_LAYERS : c.rock() == Rock.BASIN && RealTectonics.terrain().stoneBasins ? STONE_BASIN_LAYERS : PROVINCE_LAYERS[c.rock().ordinal()];
         return layers[hash % layers.length];
     }
 
