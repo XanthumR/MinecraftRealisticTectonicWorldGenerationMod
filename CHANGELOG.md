@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Volcanoes erupt**: active volcanoes now erupt while you are near (about once every 20 minutes on average), or on
+  command with `/tectonic erupt`: the ground rumbles and your view shakes, a blast tears across the crater, a dark ash
+  column 100+ blocks high rises from the whole crater with lightning in it, lava bombs fly onto the flanks, and lava
+  pours over the rim's low points as several rivers down every side, then cools to fresh black basalt flows. Sized to
+  each crater. Turn the automatic ones off with `/gamerule realtectonicsEruptions false`.
+
 ## 0.1.5 (2026-12-13)
 
 - **Broader mountains**: big ranges now stand as wide massifs with several summits instead of one thin cone,

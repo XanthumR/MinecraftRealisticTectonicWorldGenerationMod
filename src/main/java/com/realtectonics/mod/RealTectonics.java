@@ -38,6 +38,10 @@ public final class RealTectonics {
 
     private static final DeferredRegister<MapCodec<? extends ChunkGenerator>> GENERATORS = DeferredRegister.create(Registries.CHUNK_GENERATOR, MODID);
     private static final DeferredRegister<MapCodec<? extends BiomeSource>> BIOME_SOURCES = DeferredRegister.create(Registries.BIOME_SOURCE, MODID);
+    private static final DeferredRegister<net.minecraft.core.particles.ParticleType<?>> PARTICLES = DeferredRegister.create(Registries.PARTICLE_TYPE, MODID);
+    /** An eruption column's ash (client/AshCloud); always shown, however far or however many particles the player allows. */
+    public static final java.util.function.Supplier<net.minecraft.core.particles.SimpleParticleType> ASH_CLOUD =
+            PARTICLES.register("ash_cloud", () -> new net.minecraft.core.particles.SimpleParticleType(true));
 
     static {
         GENERATORS.register("planet", () -> TectonicChunkGenerator.CODEC);
@@ -60,11 +64,15 @@ public final class RealTectonics {
     public RealTectonics(IEventBus modBus) {
         GENERATORS.register(modBus);
         BIOME_SOURCES.register(modBus);
+        PARTICLES.register(modBus);
         modBus.addListener(MapTeleport::register);
+        modBus.addListener(Quake::register);
         NeoForge.EVENT_BUS.addListener(RealTectonics::onServerAboutToStart);
         NeoForge.EVENT_BUS.addListener(RealTectonics::onServerStarted);
         NeoForge.EVENT_BUS.addListener(RealTectonics::onPlayerTick);
         NeoForge.EVENT_BUS.addListener(TectonicCommand::register);
+        java.util.Objects.requireNonNull(Eruptions.RULE); // the gamerule registers as the class loads, before any world does
+        NeoForge.EVENT_BUS.addListener(Eruptions::tick);
     }
 
     /** The running planet, or null when no Tectonic Planet world is loaded in this game. */

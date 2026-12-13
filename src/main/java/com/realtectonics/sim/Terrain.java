@@ -3807,6 +3807,15 @@ public final class Terrain {
     }
 
     /** Block x and z near the centre of a cell (before warping), on the copy of the planet nearest spawn. */
+    /** Still-erupting volcanoes' summits at real blocks {x, z}: where the game's eruptions break out. */
+    public List<int[]> activeVents() {
+        List<int[]> out = new ArrayList<>();
+        for (Volcano v : data.volcanoes)
+            if (v.active() && !v.gone())
+                out.add(new int[]{(int) Math.round(wrapBlocks((v.u() - originX) * BLOCKS_PER_CELL) * zoom), (int) Math.round((v.v() - originY) * BLOCKS_PER_CELL * zoom)});
+        return out;
+    }
+
     public int[] blockOf(int cell) {
         return new int[]{wrap(cell % w - originX) * blocksPerCell, (cell / w - originY) * blocksPerCell};
     }

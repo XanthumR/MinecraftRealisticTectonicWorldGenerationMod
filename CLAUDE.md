@@ -77,6 +77,11 @@ gameplay** and play-tests in the client themselves.
     `Terrain.variety` in ~340-block patches (`varied()`). The preset says `"pack": "auto"` (= varied when BOP is loaded), saved resolved at world creation; worlds without the field stay
     vanilla. Biome mods register into vanilla's multi-noise source, which ours replaces, so they appear only through this table.
   - `RealTectonics`: loads or saves `planet.bin` in the world folder.
+  - `Eruptions`: real-time eruptions at `Terrain.activeVents()` (not world generation, no format flag; gamerule `realtectonicsEruptions`,
+    `/tectonic erupt`): the crater's rim measured along 16 rays sizes everything; rivers start at the rim's lowest points and never step back
+    inside it (they ran back into the crater), fill-and-spill over hollows (`spillPath`), cool to basalt in batches. Camera shake is the
+    `Quake` packet read by `client/Shake`; the dark column is our own `ash_cloud` particle (`client/AshCloud`, vanilla big smoke tinted).
+    Test on the dev server: seed 777's vent at 704 96 (forceload 512 -96 895 287 in four parts), `mcablocks.py` before and after.
   - `client/`: `PlanetScreen` sliders and a flat or 3D map (`sim/Relief`: voxel-space heightfield in the game's proportions; `tools/relief.jsh` renders it), `MapScreen`.
 
 ## The user's principle: simulate, don't stamp
