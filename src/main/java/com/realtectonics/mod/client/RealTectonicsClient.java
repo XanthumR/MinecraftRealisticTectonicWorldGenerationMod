@@ -10,5 +10,8 @@ public final class RealTectonicsClient implements ClientModInitializer {
     public void onInitializeClient() {
         KeyMappingHelper.registerKeyMapping(MapScreen.KEY);
         ClientTickEvents.END_CLIENT_TICK.register(MapScreen::onClientTick);
+        net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking.registerGlobalReceiver(com.realtectonics.mod.Quake.TYPE, (q, context) -> com.realtectonics.mod.Quake.handle(q));
+        net.fabricmc.fabric.api.client.particle.v1.ParticleProviderRegistry.getInstance().register(com.realtectonics.mod.RealTectonics.ASH_CLOUD,
+                sprites -> (type, level, x, y, z, vx, vy, vz, random) -> new AshCloud(level, x, y, z, sprites.get(random)));
     }
 }

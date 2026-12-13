@@ -47,11 +47,18 @@ public final class RealTectonics implements ModInitializer {
         preview = new Preview(seed, settings, data);
     }
 
+    /** An eruption column's ash (client/AshCloud); always shown, however far or however many particles the player allows. */
+    public static final net.minecraft.core.particles.SimpleParticleType ASH_CLOUD = net.fabricmc.fabric.api.particle.v1.FabricParticleTypes.simple(true);
+
     @Override
     public void onInitialize() {
         Registry.register(BuiltInRegistries.CHUNK_GENERATOR, Identifier.fromNamespaceAndPath(MODID, "planet"), TectonicChunkGenerator.CODEC);
         Registry.register(BuiltInRegistries.BIOME_SOURCE, Identifier.fromNamespaceAndPath(MODID, "planet"), TectonicBiomeSource.CODEC);
         MapTeleport.register();
+        Quake.register();
+        java.util.Objects.requireNonNull(Eruptions.RULE); // the gamerule registers as the class loads, before any world does
+        net.minecraft.core.Registry.register(BuiltInRegistries.PARTICLE_TYPE, Identifier.fromNamespaceAndPath(MODID, "ash_cloud"), ASH_CLOUD);
+        ServerTickEvents.END_SERVER_TICK.register(Eruptions::tick);
         TectonicCommand.register();
         ServerLifecycleEvents.SERVER_STARTING.register(RealTectonics::onServerAboutToStart); // before the levels load
         ServerLifecycleEvents.SERVER_STARTED.register(RealTectonics::onServerStarted);
