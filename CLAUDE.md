@@ -76,6 +76,13 @@ gameplay** and play-tests in the client themselves.
     vanilla. Biome mods register into vanilla's multi-noise source, which ours replaces, so they appear only through this table.
   - `RealTectonics` (Fabric `ModInitializer`): registers the generator and biome source, loads or saves `planet.bin`
     on `SERVER_STARTING`, keeps players off the poles. `MapTeleport`: the map's teleport packet (Fabric networking).
+  - `Eruptions`: real-time eruptions at `Terrain.activeVents()` (not world generation, no format flag; gamerule `realtectonics:eruptions`
+    (26.x ids are lowercase; main's is `realtectonicsEruptions`), `/tectonic erupt`): the crater's rim measured along 16 rays sizes everything;
+    rivers start at the rim's lowest points and never step back inside it (they ran back into the crater), fill-and-spill over hollows
+    (`spillPath`), cool to basalt in batches. Camera shake is the `Quake` packet read by `mixin/CameraShakeMixin` (`require = 0`: a missed
+    target only loses the shake); the dark column is our own `ash_cloud` particle (`client/AshCloud`, vanilla big smoke tinted). Test on the dev
+    server: seed 777's vent at 704 96 (forceload 512 -96 895 287 in four parts), `mcablocks.py` before and after; a 26.x server stops ticking
+    60 s after the last player leaves, so set `pause-when-empty-seconds=-1` for rcon tests.
   - `client/`: `RealTectonicsClient` (map key), `PlanetScreen` sliders and a flat or 3D map (`sim/Relief`; `tools/relief.jsh`), `MapScreen`. Screens draw through 26.x's
     `GuiGraphicsExtractor` in `extractRenderState`.
   - `mixin/PresetEditorMixin`: adds the world type's "Customize" screen (Fabric API has no hook for preset editors).
