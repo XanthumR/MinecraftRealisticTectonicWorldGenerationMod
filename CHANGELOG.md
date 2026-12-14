@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Map legends**: the planet map (M) names the map you are looking at (Biome map, Height map, ...) and shows a
+  legend of what its colours mean, and the line under the map says what is under your cursor on that map.
 - **Voxel planet preview**: the 3D view on the planet screen is built from cubes like the game's blocks, lit like
   them, splitting into smaller cubes as you zoom in, so hills and slopes show as terraces; just as fast.
 - **Volcanoes erupt**: active volcanoes now erupt while you are near (about once every 20 minutes on average), or on
