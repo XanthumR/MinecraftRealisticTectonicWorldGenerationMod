@@ -261,6 +261,7 @@ public final class Terrain {
     public enum Cover { NONE, SALT, GRAVEL, SINTER, SPRING, CLIFF, BANK, SCREE, POND, BARE_ICE, MORAINE, ASH, IGNIMBRITE, CHIMNEY, CHIMNEY_CAP, TRAVERTINE, CENOTE } // BARE_ICE, MORAINE on glacier ice, from format 40; ASH from 86; IGNIMBRITE (soil over tuff) from 89; CHIMNEY, CHIMNEY_CAP (bare tuff, its hard cap) from 90; TRAVERTINE from 91; CENOTE (a cenote's water, vines on its walls) from 96
 
     public static final int WATER_COLOR = 0x1e46b4, LAVA_COLOR = 0xff5a14, GLACIER_COLOR = 0xc8e6f5;
+    public static final int NO_DEPOSIT_COLOR = 0x4a5048, ACTIVE_VOLCANO_COLOR = 0xE03C1E, EXTINCT_VOLCANO_COLOR = 0x50403A; // the map's land without ore; its volcano marks
     static final float GLACIER_MELT = -1;      // °C annual mean at a valley floor: colder, and today's glaciers still fill it
     static final float GLACIER_MIN_RAIN = 300; // mm: glaciers need snow to feed them
     static final float LOWLAND_BLOCKS = 20;    // below this height above the sea, rivers slow down, widen and meander
@@ -1332,7 +1333,7 @@ public final class Terrain {
         byte[] k = depositCells();
         int[] rgb = new int[w * h];
         for (int g = 0; g < rgb.length; g++)
-            rgb[g] = k != null && k[g] >= 0 ? Deposits.Kind.values()[k[g]].color : data.metres[g] < 0 ? 0x1A2A40 : 0x4a5048;
+            rgb[g] = k != null && k[g] >= 0 ? Deposits.Kind.values()[k[g]].color : data.metres[g] < 0 ? MapLayers.SEA : NO_DEPOSIT_COLOR;
         return rgb;
     }
 
@@ -3559,7 +3560,7 @@ public final class Terrain {
         }
         for (Volcano v : data.volcanoes) { // a small plus: red if erupting, dark brown if not
             if (v.gone()) continue;
-            int x = (int) v.u(), y = (int) v.v(), c = v.active() ? 0xE03C1E : 0x50403A;
+            int x = (int) v.u(), y = (int) v.v(), c = v.active() ? ACTIVE_VOLCANO_COLOR : EXTINCT_VOLCANO_COLOR;
             for (int k = -1; k <= 1; k++) {
                 rgb[Math.floorMod(x + k, w) + y * w] = c;
                 rgb[x + Math.clamp(y + k, 0, h - 1) * w] = c;

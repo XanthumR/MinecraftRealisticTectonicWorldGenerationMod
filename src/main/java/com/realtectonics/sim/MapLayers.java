@@ -20,19 +20,42 @@ public final class MapLayers {
 
     /** Rain a year on a log ramp: brown desert under 100 mm, yellow, green, blue over 4000 mm; sea dark. */
     public static int[] rain(PlanetData d) {
-        float[][] ramp = {{0, 150, 100, 60}, {0.5f, 230, 200, 90}, {0.75f, 60, 160, 60}, {1, 30, 70, 200}};
         int[] rgb = new int[d.w * d.h];
         for (int g = 0; g < rgb.length; g++)
-            rgb[g] = d.metres[g] < 0 ? 0x1A2A40 : ramp(ramp, (float) (Math.log10(Math.max(100, d.precipitation[g])) - 2) / 1.6f);
+            rgb[g] = d.metres[g] < 0 ? SEA : rainColor(d.precipitation[g]);
         return rgb;
+    }
+
+    public static final int SEA = 0x1A2A40; // the sea on the rain and deposit maps
+    private static final float[][] RAIN = {{0, 150, 100, 60}, {0.5f, 230, 200, 90}, {0.75f, 60, 160, 60}, {1, 30, 70, 200}};
+    private static final float[][] TEMPERATURE = {{0, 40, 60, 200}, {0.5f, 240, 240, 240}, {1, 200, 40, 30}};
+
+    /** The rain map's colour for mm a year (the map's legend uses it too). */
+    public static int rainColor(float mm) {
+        return ramp(RAIN, (float) (Math.log10(Math.max(100, mm)) - 2) / 1.6f);
+    }
+
+    /** The temperature map's colour for a yearly mean in °C, on land. */
+    public static int temperatureColor(float c) {
+        return ramp(TEMPERATURE, (c + 30) / 60);
+    }
+
+    /** The height map's colour for metres above (or below) the sea, unshaded. */
+    public static int heightColor(float m) {
+        float[][] c = Drift.COLORS;
+        int i = m < 0 ? 1 : 5; // sea and land ramps meet at 0 m without blending
+        while (i < (m < 0 ? 3 : c.length - 1) && m > c[i][0]) i++;
+        float t = Math.clamp((m - c[i - 1][0]) / (c[i][0] - c[i - 1][0]), 0, 1);
+        int col = 0;
+        for (int k = 1; k <= 3; k++) col = col << 8 | Math.round(c[i - 1][k] + t * (c[i][k] - c[i - 1][k]));
+        return col;
     }
 
     /** Yearly mean temperature: blue at -30 °C, white at 0, red at 30. */
     public static int[] temperature(PlanetData d) {
-        float[][] ramp = {{0, 40, 60, 200}, {0.5f, 240, 240, 240}, {1, 200, 40, 30}};
         int[] rgb = new int[d.w * d.h];
         for (int g = 0; g < rgb.length; g++) {
-            int c = ramp(ramp, (d.temperature[g] + 30) / 60);
+            int c = temperatureColor(d.temperature[g]);
             rgb[g] = d.metres[g] < 0 ? (c >> 1) & 0x7F7F7F : c; // the sea darker
         }
         return rgb;
@@ -43,21 +66,19 @@ public final class MapLayers {
      * drift replay's colours), lakes blue; land shaded by the drop to the east cell, so ranges stand out.
      */
     public static int[] height(PlanetData d) {
-        float[][] c = Drift.COLORS;
         int w = d.w;
         int[] rgb = new int[w * d.h];
         for (int g = 0; g < rgb.length; g++) {
             float m = d.metres[g], east = d.metres[(g % w + 1) % w + g - g % w];
-            if (m >= 0 && !Float.isNaN(d.lakeMetres[g])) { rgb[g] = 0x3C82C8; continue; }
-            int i = m < 0 ? 1 : 5; // sea and land ramps meet at 0 m without blending
-            while (i < (m < 0 ? 3 : c.length - 1) && m > c[i][0]) i++;
-            float t = Math.clamp((m - c[i - 1][0]) / (c[i][0] - c[i - 1][0]), 0, 1), shade = m < 0 ? 1 : Math.clamp(1 + (m - east) / 1500, 0.6f, 1.3f);
-            int col = 0;
-            for (int k = 1; k <= 3; k++) col = col << 8 | Math.round(Math.min(255, (c[i - 1][k] + t * (c[i][k] - c[i - 1][k])) * shade));
-            rgb[g] = col;
+            if (m >= 0 && !Float.isNaN(d.lakeMetres[g])) { rgb[g] = LAKE; continue; }
+            float shade = m < 0 ? 1 : Math.clamp(1 + (m - east) / 1500, 0.6f, 1.3f);
+            int col = heightColor(m), r = Math.min(255, Math.round((col >> 16 & 255) * shade)), gr = Math.min(255, Math.round((col >> 8 & 255) * shade));
+            rgb[g] = r << 16 | gr << 8 | Math.min(255, Math.round((col & 255) * shade));
         }
         return rgb;
     }
+
+    public static final int LAKE = 0x3C82C8; // lakes on the height map
 
     /** Each plate's middle in cells {u, v} (u averaged round the planet), NaN for plates with no cells left. */
     public static float[][] plateCentres(PlanetData d) {
