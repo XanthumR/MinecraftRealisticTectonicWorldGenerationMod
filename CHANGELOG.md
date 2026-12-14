@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Voxel planet preview**: the 3D view on the planet screen is built from cubes like the game's blocks, lit like
+  them, splitting into smaller cubes as you zoom in, so hills and slopes show as terraces; just as fast.
 - **Volcanoes erupt**: active volcanoes now erupt while you are near (about once every 20 minutes on average), or on
   command with `/tectonic erupt`: the ground rumbles and your view shakes, a blast tears across the crater, a dark ash
   column 100+ blocks high rises from the whole crater with lightning in it, lava bombs fly onto the flanks, and lava
