@@ -4,18 +4,29 @@ import com.realtectonics.sim.Survey;
 import com.realtectonics.sim.Terrain;
 import net.minecraft.commands.Commands;
 import net.minecraft.network.chat.Component;
+import net.minecraft.world.level.GameRules;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
 
-/** /tectonic: what the planet says about where you stand (Survey). Anyone may ask; it changes nothing. */
+/**
+ * /tectonic: what the planet says about where you stand (Survey), ore deposits included. Anyone may ask unless the
+ * server turns `realtectonicsSurveyForAll` off: then only operators may, so players explore and prospect for themselves.
+ */
 final class TectonicCommand {
     private TectonicCommand() {}
+
+    static final GameRules.Key<GameRules.BooleanValue> SURVEY_FOR_ALL =
+            GameRules.register("realtectonicsSurveyForAll", GameRules.Category.PLAYER, GameRules.BooleanValue.create(true));
 
     static void register(RegisterCommandsEvent event) {
         event.getDispatcher().register(Commands.literal("tectonic").executes(ctx -> {
             Terrain t = RealTectonics.terrainOrNull();
             if (t == null) {
                 ctx.getSource().sendFailure(Component.literal("This isn't a Tectonic Planet world."));
+                return 0;
+            }
+            if (!ctx.getSource().getLevel().getGameRules().getBoolean(SURVEY_FOR_ALL) && !ctx.getSource().hasPermission(2)) {
+                ctx.getSource().sendFailure(Component.literal("Only operators can survey the planet on this server. Explore it yourself!"));
                 return 0;
             }
             Vec3 at = ctx.getSource().getPosition();

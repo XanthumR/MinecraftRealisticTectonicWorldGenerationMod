@@ -75,6 +75,26 @@ In game:
 - `/tectonic` tells you about the spot you stand on: its climate and rock, the nearest ore deposits, your plate and the
   nearest boundary, volcano and glacier.
 
+### Running a server
+
+Set `level-type=realtectonics\:planet` (or `realtectonics\:earth`) in `server.properties`. A server has no settings
+screen, so put the planet settings in `config/realtectonics-planet.json` before the world is first created. Write only
+the ones you want to change; the rest keep their defaults:
+
+```json
+{ "width": 2048, "zoom": 2, "plates": 16, "ocean_fraction": 0.7, "mountain_scale": 1.0, "steps": 300 }
+```
+
+The keys: `width` (512, 1024, 2048 or 4096 for Small to Huge), `zoom` (World scale 1, 2 or 4), `plates`, `ocean_fraction`,
+`mountain_scale`, `steps`, `volcanoes`, `river_width`, `cliff_height`, `medium_continents`, `warmer` (°C), `rain` (1 is
+normal), and for Tectonic Earth `start`. A misspelt key stops the server with a list of the right ones. The world keeps
+its settings in `world/realtectonics/settings.json`, so editing the config later never changes an existing world. You can
+also make the world in single-player with the settings screen and upload its folder.
+
+On a server, players can't open the planet map (it works in single-player only). To keep `/tectonic`'s survey and ore
+finder to admins too, so players explore and prospect for themselves, use `/gamerule realtectonicsSurveyForAll false`
+(NeoForge) or `/gamerule realtectonics:survey_for_all false` (Fabric); operators can still use it.
+
 ### Settings
 
 | Setting | What it does | Suggested |
