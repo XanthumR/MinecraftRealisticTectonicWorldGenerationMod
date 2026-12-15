@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.6 (2026-12-15)
 
 - **Server file button**: the planet settings screen saves your settings as the server's
   `config/realtectonics-planet.json`, so you can pick a server's planet with the preview, in single-player.
