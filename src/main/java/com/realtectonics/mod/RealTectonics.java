@@ -56,7 +56,8 @@ public final class RealTectonics implements ModInitializer {
         Registry.register(BuiltInRegistries.BIOME_SOURCE, Identifier.fromNamespaceAndPath(MODID, "planet"), TectonicBiomeSource.CODEC);
         MapTeleport.register();
         Quake.register();
-        java.util.Objects.requireNonNull(Eruptions.RULE); // the gamerule registers as the class loads, before any world does
+        java.util.Objects.requireNonNull(Eruptions.RULE); // the gamerules register as their classes load, before any world does
+        java.util.Objects.requireNonNull(TectonicCommand.SURVEY_FOR_ALL);
         net.minecraft.core.Registry.register(BuiltInRegistries.PARTICLE_TYPE, Identifier.fromNamespaceAndPath(MODID, "ash_cloud"), ASH_CLOUD);
         ServerTickEvents.END_SERVER_TICK.register(Eruptions::tick);
         TectonicCommand.register();
@@ -90,10 +91,10 @@ public final class RealTectonics implements ModInitializer {
             terrain = null;
             return;
         }
-        PlanetSettings settings = generator.planet();
         long seed = server.getWorldGenSettings().options().seed();
         Path file = server.getWorldPath(LevelResource.ROOT).resolve(MODID).resolve("planet.bin");
         try {
+            PlanetSettings settings = settingsFor(server, generator.planet(), file.getParent());
             PlanetData data;
             Preview p = preview;
             preview = null;
@@ -114,6 +115,38 @@ public final class RealTectonics implements ModInitializer {
         } catch (IOException e) {
             throw new UncheckedIOException("Could not load or save " + file, e);
         }
+    }
+
+    /** The keys config/realtectonics-planet.json may set: the planet settings' own (TectonicChunkGenerator.PLANET_CODEC). */
+    private static final java.util.Set<String> PLANET_KEYS = java.util.Set.of("width", "plates", "ocean_fraction", "mountain_scale", "zoom", "volcanoes",
+            "steps", "river_width", "earth", "medium_continents", "cliff_height", "start", "warmer", "rain");
+
+    /**
+     * The planet's settings. A headless server has no settings screen, so a new world on a dedicated server takes the keys
+     * of config/realtectonics-planet.json over its world type's own (`{"width": 2048, "zoom": 2}` is enough). Whatever a
+     * world was made with that way is kept in its realtectonics/settings.json and used from then on, since level.dat still
+     * holds the world type's: editing the config later never changes an existing world. Otherwise level.dat's, as before.
+     */
+    private static PlanetSettings settingsFor(MinecraftServer server, PlanetSettings preset, Path dir) throws IOException {
+        Path kept = dir.resolve("settings.json");
+        if (Files.exists(kept)) return decode(com.google.gson.JsonParser.parseString(Files.readString(kept)), kept);
+        Path config = net.fabricmc.loader.api.FabricLoader.getInstance().getConfigDir().resolve("realtectonics-planet.json");
+        if (!server.isDedicatedServer() || !Files.exists(config) || Files.exists(dir.resolve("planet.bin"))) return preset;
+        com.google.gson.JsonObject own = com.google.gson.JsonParser.parseString(Files.readString(config)).getAsJsonObject();
+        for (String key : own.keySet())
+            if (!PLANET_KEYS.contains(key)) throw new IllegalStateException("Unknown planet setting \"" + key + "\" in " + config + "; the settings are " + new java.util.TreeSet<>(PLANET_KEYS));
+        com.google.gson.JsonObject merged = TectonicChunkGenerator.PLANET_CODEC.encodeStart(com.mojang.serialization.JsonOps.INSTANCE, preset).getOrThrow().getAsJsonObject();
+        own.entrySet().forEach(e -> merged.add(e.getKey(), e.getValue()));
+        PlanetSettings settings = decode(merged, config);
+        Files.createDirectories(dir);
+        Files.writeString(kept, merged.toString());
+        LOG.info("New world: planet settings from {}: {}", config, settings);
+        return settings;
+    }
+
+    private static PlanetSettings decode(com.google.gson.JsonElement json, Path from) {
+        return TectonicChunkGenerator.PLANET_CODEC.parse(com.mojang.serialization.JsonOps.INSTANCE, json)
+                .getOrThrow(problem -> new IllegalStateException("Bad planet settings in " + from + ": " + problem));
     }
 
     /**

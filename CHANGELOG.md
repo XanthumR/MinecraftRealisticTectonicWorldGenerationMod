@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Planet settings on servers**: a dedicated server has no settings screen, so a new world now takes its planet settings
+  from `config/realtectonics-planet.json` (only the keys you write, e.g. `{"width": 2048, "zoom": 2}`). The world keeps them
+  in its own folder; editing the config later never changes an existing world.
+- **Survey for operators only**: servers can keep `/tectonic` (which tells you the nearest ore deposits) to operators with
+  `/gamerule realtectonics:survey_for_all false`, so players explore and prospect for themselves. The planet map (M) already
+  works only in single-player.
 - **Map legends**: the planet map (M) names the map you are looking at (Biome map, Height map, ...) and shows a
   legend of what its colours mean, and the line under the map says what is under your cursor on that map.
 - **Voxel planet preview**: the 3D view on the planet screen is built from cubes like the game's blocks, lit like
