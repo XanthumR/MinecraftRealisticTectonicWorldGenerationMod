@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Server file button**: the planet settings screen saves your settings as the server's
+  `config/realtectonics-planet.json`, so you can pick a server's planet with the preview, in single-player.
 - **Planet settings on servers**: a dedicated server has no settings screen, so a new world now takes its planet settings
   from `config/realtectonics-planet.json` (only the keys you write, e.g. `{"width": 2048, "zoom": 2}`). The world keeps them
   in its own folder; editing the config later never changes an existing world.

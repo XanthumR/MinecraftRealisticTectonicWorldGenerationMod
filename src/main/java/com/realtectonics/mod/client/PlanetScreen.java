@@ -56,6 +56,8 @@ public final class PlanetScreen extends Screen {
     });
     private PlanetSettings settings;
     private long seed;
+    private String[] notice;   // two lines shown over the map after "Server file", until noticeUntil (System.nanoTime())
+    private long noticeUntil;
     private Future<?> job;
     private volatile double progress;
     private volatile int[] drift;    // the plates as they stand while the simulation runs, shown until it finishes
@@ -140,11 +142,35 @@ public final class PlanetScreen extends Screen {
             seed = WorldOptions.randomSeed();
             parent.getUiState().setSeed(Long.toString(seed));
             simulate();
-        }).bounds(cx - 155, y, 75, 20).build());
+        }).bounds(cx - 155, y, 60, 20).build());
         addRenderableWidget(CycleButton.<Boolean>builder(on -> Component.literal(on ? "3D" : "Flat"), three).withValues(false, true)
-                .create(cx - 77, y, 75, 20, Component.literal("Map"), (button, on) -> { three = on; redraw = true; }));
-        addRenderableWidget(Button.builder(Component.literal("Done"), b -> apply()).bounds(cx + 1, y, 75, 20).build());
-        addRenderableWidget(Button.builder(Component.literal("Cancel"), b -> onClose()).bounds(cx + 79, y, 75, 20).build());
+                .create(cx - 93, y, 60, 20, Component.literal("Map"), (button, on) -> { three = on; redraw = true; }));
+        addRenderableWidget(tip(Button.builder(Component.literal("Server file"), b -> saveForServer()).bounds(cx - 31, y, 62, 20).build(),
+                "For a server: save these settings as the file a dedicated server reads when it makes a new world (no settings screen there), and copy them."));
+        addRenderableWidget(Button.builder(Component.literal("Done"), b -> apply()).bounds(cx + 33, y, 60, 20).build());
+        addRenderableWidget(Button.builder(Component.literal("Cancel"), b -> onClose()).bounds(cx + 95, y, 60, 20).build());
+    }
+
+    /**
+     * A headless server has no settings screen, so write these settings as the file a dedicated server reads for a new world
+     * (config/realtectonics-planet.json, RealTectonics.settingsFor): in this game's config folder, opened, and on the clipboard.
+     * The seed goes in the server's server.properties, so it makes this very planet.
+     */
+    private void saveForServer() {
+        String text = new com.google.gson.GsonBuilder().setPrettyPrinting().create()
+                .toJson(TectonicChunkGenerator.PLANET_CODEC.encodeStart(com.mojang.serialization.JsonOps.INSTANCE, settings).getOrThrow());
+        java.nio.file.Path file = net.fabricmc.loader.api.FabricLoader.getInstance().getConfigDir().resolve("realtectonics-planet.json");
+        try {
+            java.nio.file.Files.writeString(file, text);
+        } catch (java.io.IOException e) {
+            notice = new String[]{"Could not save " + file, e.getMessage()};
+            noticeUntil = System.nanoTime() + 10_000_000_000L;
+            return;
+        }
+        minecraft.keyboardHandler.setClipboard(text);
+        net.minecraft.util.Util.getPlatform().openPath(file.getParent());
+        notice = new String[]{"Saved " + file + " (also copied).", "Put it in your server's config folder, and level-seed=" + seed + " in its server.properties."};
+        noticeUntil = System.nanoTime() + 12_000_000_000L;
     }
 
     /** A widget with a line of help shown while the mouse is over it. */
@@ -235,7 +261,10 @@ public final class PlanetScreen extends Screen {
                 : three ? "Drag: turn  |  right-drag: move  |  scroll: zoom  |  heights as the game builds them"
                 : String.format("Seed %d  |  %d%% land  |  highest peak %.1f km, y %d  |  + spawn", seed, Math.round(shown.landFraction * 100),
                 shown.peakMetres / 1000, Terrain.peakY(shown.peakMetres, settings.mountainScale()));
-        g.centeredText(font, status, width / 2, y + mapH - 12, 0xFFFFFFFF);
+        if (notice != null && System.nanoTime() < noticeUntil) { // "Server file" just saved: where, and what to do with it
+            g.centeredText(font, notice[0], width / 2, y + mapH - 22, 0xFFFFFF80);
+            g.centeredText(font, notice[1], width / 2, y + mapH - 12, 0xFFFFFF80);
+        } else g.centeredText(font, status, width / 2, y + mapH - 12, 0xFFFFFFFF);
     }
 
     private boolean onMap(double mx, double my) {
