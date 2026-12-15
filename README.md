@@ -78,8 +78,13 @@ In game:
 ### Running a server
 
 Set `level-type=realtectonics\:planet` (or `realtectonics\:earth`) in `server.properties`. A server has no settings
-screen, so put the planet settings in `config/realtectonics-planet.json` before the world is first created. Write only
-the ones you want to change; the rest keep their defaults:
+screen, so put the planet settings in `config/realtectonics-planet.json` before the world is first created.
+
+The easy way: in single-player, open the planet settings (*Customize*), pick everything with the preview, and press
+**Server file**. It saves that file in your game's `config` folder (and copies it); put it in the server's `config`
+folder and the seed it shows as `level-seed` in `server.properties`, and the server makes that same planet.
+
+Or write it by hand, only the settings you want to change; the rest keep their defaults:
 
 ```json
 { "width": 2048, "zoom": 2, "plates": 16, "ocean_fraction": 0.7, "mountain_scale": 1.0, "steps": 300 }

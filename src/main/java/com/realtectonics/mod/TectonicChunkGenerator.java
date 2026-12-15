@@ -58,7 +58,7 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 public final class TectonicChunkGenerator extends NoiseBasedChunkGenerator {
     /** Saved in the world's generator data, like a superflat world's layers. */
-    static final Codec<PlanetSettings> PLANET_CODEC = RecordCodecBuilder.create(i -> i.group(
+    public static final Codec<PlanetSettings> PLANET_CODEC = RecordCodecBuilder.create(i -> i.group(
             Codec.INT.validate(w -> w >= 256 && w <= 4096 && w % 256 == 0 ? DataResult.success(w) : DataResult.error(() -> "Planet width must be a multiple of 256 between 256 and 4096: " + w))
                     .fieldOf("width").forGetter(PlanetSettings::width),
             Codec.intRange(2, 60).fieldOf("plates").forGetter(PlanetSettings::plates),
