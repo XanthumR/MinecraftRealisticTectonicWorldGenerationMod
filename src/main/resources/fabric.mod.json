@@ -12,7 +12,7 @@
     "main": ["com.realtectonics.mod.RealTectonics"],
     "client": ["com.realtectonics.mod.client.RealTectonicsClient"]
   },
-  "mixins": [{ "config": "realtectonics.client.mixins.json", "environment": "client" }],
+  "mixins": ["realtectonics.mixins.json", { "config": "realtectonics.client.mixins.json", "environment": "client" }],
   "depends": {
     "fabricloader": ">=0.20.0",
     "minecraft": "~26.2",

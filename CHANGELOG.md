@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.6.1 (2026-12-17)
+
+- **Structures fit the ground**: ocean monuments now sit on the sea floor instead of on tall prismarine stilts in the
+  deep oceans; ancient cities stand in their own cleared cavern instead of half buried in stone; strongholds and trial
+  chambers under the deep oceans lie under the sea floor instead of standing in open water (new worlds only).
+
 ## 0.1.6 (2026-12-15)
 
 - **Server file button**: the planet settings screen saves your settings as the server's

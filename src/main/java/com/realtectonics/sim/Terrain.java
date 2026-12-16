@@ -389,6 +389,7 @@ public final class Terrain {
     private final boolean zoomedValleys;  // valley relief capped per block of cell width, not per cell, and smoothed once at World scale 2+: format 121
     private final boolean sharpRidges;    // Valleys' creep leaves crests sharp, rounds only lone spikes: format 137
     private final boolean broadMassifs;   // cells shed past 45°, valleys 0.7x: broad massifs instead of one-cell cones, for the look in game: format 138
+    public final boolean fitStructures;   // structures fitted to our ground: beards in 3D, monuments on the sea floor, strongholds and trial chambers under it: format 139
     private final boolean ruggedRock;     // hard rock (collision belts, arcs) keeps steep ridges however low it stands: format 122
     private final boolean jaggedCrests;   // high crests broken into many summits and cols: format 123
     private final boolean bareCrests;     // glacier ice fills the valleys up to a depth over their floor, ridges above it stand bare: format 124
@@ -590,6 +591,7 @@ public final class Terrain {
         zoomedValleys = data.format >= 121;
         sharpRidges = data.format >= 137;
         broadMassifs = data.format >= 138;
+        fitStructures = data.format >= 139;
         ruggedRock = data.format >= 122;
         jaggedCrests = data.format >= 123;
         bareCrests = data.format >= 124;

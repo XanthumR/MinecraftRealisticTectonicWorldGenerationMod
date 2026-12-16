@@ -37,6 +37,19 @@ import net.minecraft.world.level.levelgen.NoiseBasedChunkGenerator;
 import net.minecraft.world.level.levelgen.NoiseGeneratorSettings;
 import net.minecraft.world.level.levelgen.RandomState;
 import net.minecraft.world.level.levelgen.blending.Blender;
+import net.minecraft.core.RegistryAccess;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.chunk.ChunkGeneratorStructureState;
+import net.minecraft.world.level.levelgen.structure.BoundingBox;
+import net.minecraft.world.level.levelgen.structure.PoolElementStructurePiece;
+import net.minecraft.world.level.levelgen.structure.StructurePiece;
+import net.minecraft.world.level.levelgen.structure.StructureStart;
+import net.minecraft.world.level.levelgen.structure.StructureType;
+import net.minecraft.world.level.levelgen.structure.TerrainAdjustment;
+import net.minecraft.world.level.levelgen.structure.pools.JigsawJunction;
+import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplateManager;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.world.level.Level;
 
 import net.minecraft.world.level.biome.BiomeGenerationSettings;
 import net.minecraft.world.level.levelgen.feature.Feature;
@@ -394,7 +407,102 @@ public final class TectonicChunkGenerator extends ChunkGenerator {
                 oceanFloor.update(lx, glacier ? c.ice() : c.ground(), lz, glacier ? PACKED_ICE : surfaceBlock);
                 worldSurface.update(lx, top, lz, top == c.ground() ? surfaceBlock : wet ? WATER : hot ? LAVA : glacier ? PACKED_ICE : SNOW);
             }
+        if (RealTectonics.terrain().fitStructures) fitStructures(chunk, structures, cols, oceanFloor, worldSurface);
         return chunk;
+    }
+
+    static final double SATURATED = 0.4583; // vanilla's density away from any surface: squeeze(1) = 1/2 - 1/24, all a structure's beard must beat
+
+    /**
+     * Format 139: vanilla's beardifier in 3D away from the ground. Vanilla's density saturates a few blocks from a
+     * surface, so a structure's beard clears an ancient city's pieces deep in rock and wraps a trial chamber or a
+     * stronghold in rock out in open water; `beardify` only moves the ground within BEARD_REACH of the surface, and
+     * cities stood half buried, chambers bare in the deep oceans' water. Near the ground `beardify` still decides.
+     */
+    private static void fitStructures(ChunkAccess chunk, StructureManager structures, Terrain.Column[] cols, Heightmap oceanFloor, Heightmap worldSurface) {
+        ChunkPos pos = chunk.getPos();
+        int lo = Integer.MAX_VALUE, hi = Integer.MIN_VALUE;
+        for (StructureStart s : structures.startsForStructure(pos, st -> st.terrainAdaptation() != TerrainAdjustment.NONE))
+            for (StructurePiece p : s.getPieces())
+                if (p.isCloseToChunk(pos, 12)) { // the beard reaches 12 blocks round a piece
+                    lo = Math.min(lo, p.getBoundingBox().minY() - 12);
+                    hi = Math.max(hi, p.getBoundingBox().maxY() + 12);
+                }
+        if (lo > hi) return;
+        lo = Math.max(lo, chunk.getMinY() + 1); // never the bedrock floor
+        hi = Math.min(hi, chunk.getMaxY());
+        Beardifier beard = Beardifier.forStructuresInChunk(structures, pos);
+        Probe probe = new Probe();
+        BlockPos.MutableBlockPos at = new BlockPos.MutableBlockPos();
+        for (int lz = 0; lz < 16; lz++)
+            for (int lx = 0; lx < 16; lx++) {
+                Terrain.Column c = cols[lx + 1 + (lz + 1) * 18];
+                probe.x = pos.getMinBlockX() + lx;
+                probe.z = pos.getMinBlockZ() + lz;
+                for (int y = lo; y <= hi; y++) {
+                    if (Math.abs(y - c.ground()) <= BEARD_REACH) continue;
+                    BlockState b = chunk.getBlockState(at.set(probe.x, y, probe.z));
+                    boolean solid = !b.isAir() && b.getFluidState().isEmpty();
+                    double d = (solid ? SATURATED : -SATURATED) + beard.compute(probe.at(y));
+                    if (solid && d < 0) chunk.setBlockState(at, AIR);
+                    else if (!solid && d > 0) {
+                        BlockState rock = rock(c, y);
+                        chunk.setBlockState(at, rock);
+                        oceanFloor.update(lx, y, lz, rock);
+                        worldSurface.update(lx, y, lz, rock);
+                    }
+                }
+            }
+    }
+
+    @Override
+    public void createStructures(RegistryAccess registries, ChunkGeneratorStructureState state, StructureManager structures, ChunkAccess chunk,
+                                 StructureTemplateManager templates, ResourceKey<Level> dimension) {
+        super.createStructures(registries, state, structures, chunk, templates, dimension);
+        if (RealTectonics.terrain().fitStructures) for (StructureStart s : chunk.getAllStarts().values()) settle(s);
+    }
+
+    static final int MONUMENT_BASE = 39; // y of a monument's floor, where vanilla builds it (OceanMonumentPieces) over its sea floor at ~30-45
+    static final int MONUMENT_WIDTH = 58; // blocks across a monument, both ways
+    static final int BURIAL = 6;         // blocks of rock a stronghold or trial chamber keeps over it under the lowest floor round it
+
+    /**
+     * Format 139: the y of a monument's floor with its corner at x z (`mixin/MonumentFloorMixin`, so on every rebuild
+     * after a load too: vanilla rebuilds monuments from their corner). Vanilla builds it at y 39 over its sea floor at
+     * ~30-45; ours lies 60-70 blocks deeper in the deep oceans (seed 777: median y -27), and the monument stood on
+     * prismarine stilts. Now on the floor under its middle (the median of 9 points; its rooms clear their own water).
+     */
+    public static int monumentBase(int x, int z) {
+        Terrain t = RealTectonics.terrainOrNull();
+        if (t == null || !t.fitStructures) return MONUMENT_BASE;
+        int[] floor = new int[9];
+        for (int i = 0; i < 9; i++) floor[i] = t.column(x + (MONUMENT_WIDTH - 1) * (i % 3) / 2, z + (MONUMENT_WIDTH - 1) * (i / 3) / 2).ground();
+        java.util.Arrays.sort(floor);
+        return Math.max(Terrain.MIN_Y + 2, Math.min(MONUMENT_BASE, floor[4] + 1));
+    }
+
+    /**
+     * Format 139: strongholds and trial chambers are built for vanilla's ground, and stood in the open water of our deep
+     * oceans (sea floors median y -27 on seed 777, vanilla's ~30-45). They go down until they lie under the lowest floor
+     * round them, as far as the bedrock allows (the rest wrapped in rock by `fitStructures`). Before anything reads the
+     * start's cached box.
+     */
+    private static void settle(StructureStart start) {
+        StructureType<?> type = start.getStructure().type();
+        if (type != StructureType.STRONGHOLD && start.getStructure().terrainAdaptation() != TerrainAdjustment.ENCAPSULATE) return;
+        BoundingBox box = BoundingBox.encapsulatingBoxes(start.getPieces().stream().map(StructurePiece::getBoundingBox).toList()).orElse(null);
+        if (box == null) return;
+        Terrain t = RealTectonics.terrain();
+        int lowest = Integer.MAX_VALUE;
+        for (int i = 0; i < 9; i++) lowest = Math.min(lowest, t.column(box.minX() + (box.getXSpan() - 1) * (i % 3) / 2, box.minZ() + (box.getZSpan() - 1) * (i / 3) / 2).ground());
+        int dy = lowest - BURIAL - box.maxY();
+        int shift = Math.min(0, Math.max(dy, Terrain.MIN_Y + 2 - box.minY())); // only down, never into the bedrock
+        if (shift == 0) return;
+        for (StructurePiece p : start.getPieces()) {
+            p.move(0, shift, 0);
+            if (p instanceof PoolElementStructurePiece pool) // jigsaw junctions shape the beard: they go down with their pieces
+                pool.getJunctions().replaceAll(j -> new JigsawJunction(j.getSourceX(), j.getSourceGroundY() + shift, j.getSourceZ(), j.getDeltaY(), j.getDestProjection()));
+        }
     }
 
     /**
