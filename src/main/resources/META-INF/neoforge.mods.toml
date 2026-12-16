@@ -4,7 +4,7 @@ license = "All Rights Reserved"
 
 [[mods]]
 modId = "realtectonics"
-version = "0.1.6"
+version = "0.1.6.1"
 displayName = "Realistic Tectonics"
 description = '''A planet shaped by simulated plate tectonics, erosion and climate.'''
 
@@ -24,3 +24,6 @@ side = "BOTH"
 
 [[accessTransformers]]
 file = "META-INF/accesstransformer.cfg"
+
+[[mixins]]
+config = "realtectonics.mixins.json"

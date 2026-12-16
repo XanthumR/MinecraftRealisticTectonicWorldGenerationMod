@@ -4,7 +4,7 @@ plugins {
 }
 
 group = 'com.realtectonics'
-version = '0.1.6'
+version = '0.1.6.1'
 base { archivesName = 'realtectonics-neoforge-1.21.1' } // jar: realtectonics-neoforge-1.21.1-<version>.jar
 
 repositories {
@@ -13,9 +13,8 @@ repositories {
 }
 
 dependencies {
-    // Immersive Portals for dev runs: walking off the east edge brings you in from the west (RealTectonics sets up the wrap).
-    runtimeOnly 'maven.modrinth:immersive-portals-neoforge:HbBv6YVB' // 6.0.7
-    runtimeOnly 'maven.modrinth:cloth-config:hKRoaPL6' // 15.0.166, Immersive Portals' config library
+    // Immersive Portals (immersive-portals-neoforge 6.0.7 + cloth-config) is optional: walking off the east edge brings you in
+    // from the west. Not a dev dependency: it crashes with run/mods' Sodium 0.8 (needs Sodium 0.6.13, Iris 1.8.12).
     // Faster rendering, and far-off terrain drawn as low-detail LODs: the planet's ranges on the horizon.
     runtimeOnly 'maven.modrinth:distanthorizons:3.4.0-1.21.1'
     // Biomes O' Plenty for dev runs: new worlds pick its realistic biomes (TectonicBiomeSource "biomesoplenty" pack).
