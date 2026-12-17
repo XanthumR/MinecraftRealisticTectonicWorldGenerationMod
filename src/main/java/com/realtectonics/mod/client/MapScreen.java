@@ -32,7 +32,8 @@ import java.util.List;
 /** The whole planet on one screen (M), with you on it. Scroll to zoom, drag to look around, shift-click to measure from a spot, C back to you, right-click to teleport, G for the next layer, R to replay the plates drifting. */
 @EventBusSubscriber(modid = RealTectonics.MODID, value = Dist.CLIENT)
 public final class MapScreen extends Screen {
-    static final KeyMapping KEY = new KeyMapping("key.realtectonics.map", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_M, "key.categories.misc");
+    // M, or N beside Ember's Atlas, whose world map is on M: both screens opened on one key
+    static final KeyMapping KEY = new KeyMapping("key.realtectonics.map", InputConstants.Type.KEYSYM, net.neoforged.fml.ModList.get().isLoaded("embersatlas") ? GLFW.GLFW_KEY_N : GLFW.GLFW_KEY_M, "key.categories.misc");
     private static final int MAX_ZOOM = 16;
     private static final String[] LAYERS = {"biome", "geology", "plates", "rain", "temperature", "ore deposits", "height"};
     private static final String[] TITLES = {"Biome map", "Geology map", "Tectonic plate map", "Rainfall map", "Temperature map", "Ore deposit map", "Height map"};
