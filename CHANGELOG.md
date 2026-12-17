@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **Ember's Atlas**: works alongside it. Its world map is on M, so with it installed the planet map opens with N
+  (rebind it under Controls; an existing install keeps the key it saved).
+
 ## 0.1.6.1 (2026-12-17)
 
 - **Structures fit the ground**: ocean monuments now sit on the sea floor instead of on tall prismarine stilts in the
