@@ -13,6 +13,8 @@
   rock) for soft sandstone and limestone fall there far more often, the lip right at the change (new worlds only).
 - **No more river-mouth walls out into the sea**: a steep river dropping to the sea no longer holds its banks up at its
   old height all the way to the coast, where they stood as rock walls 20+ blocks tall out into the water (new worlds only).
+- **Tiered waterfalls**: a river dropping 20 blocks or more may come down in two or three steps with a pool on each ledge
+  instead of one tall leap; some stay one tall fall, and falls into the sea always do (new worlds only).
 
 ## 0.1.6.1 (2026-12-17)
 
