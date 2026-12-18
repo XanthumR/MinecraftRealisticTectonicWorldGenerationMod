@@ -22,6 +22,8 @@
 - **Fewer walls along rivers**: where a river ran higher than the land beside it (in glacier-carved valleys and down
   waterfalls), its banks were raised as rock walls to hold the water in; now the land beside it is a flat bank at the
   water's level instead, and waterfalls no longer raise a strip of land beside their upper pool (new worlds only).
+- **No walls along rivers leaving lakes**: the ring of shore that holds a lake in no longer stands the banks of its outlet
+  river up at the lake's level, a wall over the river running out below it (new worlds only).
 
 ## 0.1.6.1 (2026-12-17)
 
