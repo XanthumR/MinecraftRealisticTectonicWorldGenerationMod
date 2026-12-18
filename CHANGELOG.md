@@ -11,6 +11,8 @@
 - **Plunge pools and fall lines**: the water at the foot of a waterfall digs a deep round pool, wider than the river and
   deeper the taller the fall (up to 12 blocks under the riverbed); and rivers leaving hard rock (granite, folded mountain
   rock) for soft sandstone and limestone fall there far more often, the lip right at the change (new worlds only).
+- **No more river-mouth walls out into the sea**: a steep river dropping to the sea no longer holds its banks up at its
+  old height all the way to the coast, where they stood as rock walls 20+ blocks tall out into the water (new worlds only).
 
 ## 0.1.6.1 (2026-12-17)
 
