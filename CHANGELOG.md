@@ -17,6 +17,11 @@
   instead of one tall leap; some stay one tall fall, and falls into the sea always do (new worlds only).
 - **Caves behind waterfalls**: about half of all waterfalls (more where hard rock sits on soft) have a hollow worn into
   the cliff behind the falling water, up to 4 blocks deep and 5 high, that you can walk into from the pool below (new worlds only).
+- **No rock pillars beside waterfalls**: where a river bends at a waterfall's lip, the bank beside the plunge pool no longer
+  stands as a one-block pillar of rock in the pool (new worlds only).
+- **Fewer walls along rivers**: where a river ran higher than the land beside it (in glacier-carved valleys and down
+  waterfalls), its banks were raised as rock walls to hold the water in; now the land beside it is a flat bank at the
+  water's level instead, and waterfalls no longer raise a strip of land beside their upper pool (new worlds only).
 
 ## 0.1.6.1 (2026-12-17)
 
