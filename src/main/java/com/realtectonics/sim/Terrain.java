@@ -35,6 +35,10 @@ public final class Terrain {
     static final float FALL_EASE = 0.15f; // share of the drop left as gentle slope above and below the falls
     static final float FALL_RIM = 0.15f;  // of a reach: how far past the lip the banks stay at the upper level
     static final float RIM_REACH = 8;     // format 140: blocks off the water over which that rim tapers away, a wedge beside the lip
+    static final float FALL_ROCK = 0.5f;  // format 141: added to FALL_CHANCE per unit of hardness lost from a reach's rock to its receiver's
+    static final float ROCK_LIP = 0.3f;   // format 141: hardness lost past which the lip sits at the rock change, halfway down the reach
+    static final float POOL_SHARE = 0.8f, POOL_MAX = 12; // format 141: a plunge pool's depth below the bed, share of the drop and most blocks (x1.25 - hardness/2 below: real pools often as deep as the fall is tall)
+    static final float POOL_WIDEN = 3;    // format 141: blocks a plunge pool reaches past the river's banks
     static final float FALL_CHANCE = 0.4f, FALL_ALWAYS = 20; // share of steep reaches with falls; every reach dropping this far
     static final float GORGE_MIN = 12;   // blocks of drop per reach that make a narrow gorge
     static final float WET_GORGE_STEEP = 2; // format 74: blocks of drop per cell where a wet upland river starts cutting a gorge into limestone or marble; full at twice that
@@ -392,6 +396,7 @@ public final class Terrain {
     private final boolean broadMassifs;   // cells shed past 45°, valleys 0.7x: broad massifs instead of one-cell cones, for the look in game: format 138
     public final boolean fitStructures;   // structures fitted to our ground: beards in 3D, monuments on the sea floor, strongholds and trial chambers under it: format 139
     private final boolean trueBanks;      // banks held at the river's real water: sea level at a coastal fall, the lower level below a waterfall; a fall's rim and cut only near its river: format 140
+    private final boolean rockFalls;      // waterfalls where hard rock gives way to soft, the lip at the change, plunge pools at their foot: format 141
     private final boolean ruggedRock;     // hard rock (collision belts, arcs) keeps steep ridges however low it stands: format 122
     private final boolean jaggedCrests;   // high crests broken into many summits and cols: format 123
     private final boolean bareCrests;     // glacier ice fills the valleys up to a depth over their floor, ridges above it stand bare: format 124
@@ -595,6 +600,7 @@ public final class Terrain {
         broadMassifs = data.format >= 138;
         fitStructures = data.format >= 139;
         trueBanks = data.format >= 140;
+        rockFalls = data.format >= 141;
         ruggedRock = data.format >= 122;
         jaggedCrests = data.format >= 123;
         bareCrests = data.format >= 124;
@@ -2233,18 +2239,18 @@ public final class Terrain {
             else ground = Math.min(ground, trough(SEA_Y - 2 - Math.min(40, 16 + 0.1f * (float) Math.sqrt(fjord.flow)), ground, tf));
             if (fjordArea < Hydrology.GLACIER_AREA && ice != Column.NO_WATER && ice < SEA_Y + FJORD_ICE) ice = Column.NO_WATER; // from 78 the sea took the trough: no ice hanging over it
         }
-        float bank = 8 + 2 * river.half, drop = river.top - river.bottom, surface = river.y; // surface: where the water really stands
+        float bank = 8 + 2 * river.half, drop = river.top - river.bottom, surface = river.y, plunge = 0; // surface: where the water really stands; plunge: a pool's depth under the bed
         boolean gorge = false, canyon = false, wetGorge = false;
         if (landforms && !inFjord && river != NO_RIVER) {
             // Waterfalls: a steep reach drops at one ledge instead of a block at a time. Its valley floor is lifted above
             // the ledge and cut down below it, fading out across three valley widths, so the pool above stays enclosed.
-            boolean falls = drop >= FALL_MIN && (hash01(river.cell) < FALL_CHANCE || drop >= FALL_ALWAYS);
+            boolean falls = drop >= FALL_MIN && (hash01(river.cell) < (rockFalls ? fallChance(river.cell) : FALL_CHANCE) || drop >= FALL_ALWAYS);
             if (falls && river.edge < 2 * bank) {
                 // The banks keep the upper level a little past the lip: a rock rim beside the falls, so the pool above
                 // never spills sideways where the lip line crosses the block grid at a slant. The lip itself curves
                 // upstream in the middle, where the water wears it back fastest: a horseshoe, not a weir.
                 float side = Math.clamp((river.edge + river.half) / (2 * bank), 0, 1);
-                float ledge = 0.35f + 0.3f * hash01(river.cell + 1) - 0.12f * (1 - side * side) + 0.05f * noise(x, z, 32, 30)
+                float ledge = (rockFalls && rockStep(river.cell) >= ROCK_LIP ? 0.5f : 0.35f + 0.3f * hash01(river.cell + 1)) - 0.12f * (1 - side * side) + 0.05f * noise(x, z, 32, 30)
                         + (river.edge > 0 ? FALL_RIM * (trueBanks ? Math.max(0, 1 - river.edge / RIM_REACH) : 1) : 0), ease = FALL_EASE * drop; // from 140 tapering off the water: in full out to 2 banks it stood over the pool below as a wall (a player, x 363 z 141)
                 ledge = Math.clamp(ledge, 0.15f, 0.9f);
                 float level = river.t < ledge ? river.top - ease * river.t / ledge : river.bottom + ease * (1 - river.t) / (1 - ledge);
@@ -2256,6 +2262,7 @@ public final class Terrain {
                 ground += Math.round(shift);
                 ry = Math.max((int) Math.floor(level), SEA_Y - 1);
                 surface = level;
+                if (rockFalls && river.t >= ledge) plunge = plunge(river, ledge, drop);
             }
             gorge = drop >= GORGE_MIN;
             canyon = !gorge && river.incision > 3;
@@ -2299,8 +2306,8 @@ public final class Terrain {
                 water = ry;
                 cover = Cover.GRAVEL;
                 inRiver = true;
-            } else if (river.edge <= 0) {
-                ground = Math.min(ground, ry - 1 - (organic ? bedDepth(x, z, river.edge + river.half, river.half) : (int) Math.min(5, river.half / 4)));
+            } else if (river.edge <= 0 || plunge >= 1) { // from 141 a plunge pool reaches past the banks
+                ground = Math.min(ground, ry - 1 - (organic ? bedDepth(x, z, river.edge + river.half, river.half) : (int) Math.min(5, river.half / 4)) - Math.round(plunge));
                 water = ry;
                 inRiver = true;
             } else { // valley sides ease from just above the water back to the natural slope
@@ -2573,6 +2580,37 @@ public final class Terrain {
     /** Depth below the water of a channel half blocks wide, 0 beyond it: bedDepth, or the flat bed of planets before organic rivers. */
     private int channelDepth(double x, double z, float fromAxis, float half) {
         return fromAxis >= half ? 0 : organic ? bedDepth(x, z, fromAxis, half) : (int) Math.min(5, half / 4);
+    }
+
+    /** Format 141: how hard a cell's rock is to wear down, 0-1: crystalline and folded rock hard, arc lavas less, basin sediment soft. */
+    private float hardness(int c) {
+        Rock r = Rock.of(data.rock[c]);
+        return r == Rock.CRATON || r == Rock.OROGEN ? 1 : r == Rock.OCEANIC ? 0.9f : r == Rock.ARC ? 0.7f : r == Rock.BASIN ? 0.2f : 0.5f;
+    }
+
+    /** Format 141: hardness lost from the reach's rock to its receiver's: water leaving hard rock for soft wears the soft away below and falls. */
+    private float rockStep(int c) {
+        int r = data.receiver[c];
+        return r < 0 ? 0 : hardness(c) - hardness(r);
+    }
+
+    /**
+     * Format 141: waterfalls gather where a river leaves hard rock for soft (a fall line: the Piedmont onto the coastal
+     * plain), and soft-over-hard reaches rarely fall: FALL_CHANCE by the hardness lost, within 0.1-0.9.
+     */
+    private float fallChance(int c) {
+        return Math.clamp(FALL_CHANCE + FALL_ROCK * rockStep(c), 0.1f, 0.9f);
+    }
+
+    /**
+     * Format 141: the falling water digs a round pool at the foot of the falls, wider than the river, centred a little
+     * below the lip; deeper the taller the fall and the softer the rock below. Its depth under the bed at this column.
+     */
+    private float plunge(River river, float ledge, float drop) {
+        float radius = river.half + POOL_WIDEN, along = (river.t - ledge) * blocksPerCell - 0.5f * radius, across = river.edge + river.half;
+        float d2 = (along * along + across * across) / (radius * radius);
+        int r = data.receiver[river.cell];
+        return d2 >= 1 || r < 0 ? 0 : Math.min(POOL_MAX, POOL_SHARE * drop) * (1.25f - 0.5f * hardness(r)) * (1 - d2);
     }
 
     private int bedDepth(double x, double z, float fromAxis, float half) {
