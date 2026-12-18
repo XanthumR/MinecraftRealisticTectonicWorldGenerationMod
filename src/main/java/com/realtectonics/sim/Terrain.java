@@ -84,6 +84,7 @@ public final class Terrain {
     static final int VALLEY_WIDEST = 1024;            // format 100: cells round the widest planet whose valleys erode in one piece on VALLEY_STEP (Medium). A 4-block grid over Large and Huge
                                                       // costs 4-16 times Medium's ~6 s and 330 MB, and a coarser one alone reads as smooth swells, so they kept the massifs; from format 131 coarse + regions (Valleys)
     static final float VALLEY_ROUGH = 4;              // format 100: blocks of unevenness the water's routing sees (not the land's): drainage wanders
+    static final float RIM_BLOCKS = 2;    // format 146: blocks past a waterfall's lip its banks keep the upper level (FALL_RIM of a reach, 5-7 blocks, before)
     static final float VALLEY_HIGH = 20;              // format 100: blocks of that height before the land counts as high (the massifs' own start)
     static final float VALLEY_DEPTH = 1.5f;          // format 111: times the relief valleys get within a cell: real belts have 400-1,500 m within 10 km, the game had 117-196 m (2x stood out too much, 3x read as needles)
     static final float CREST_JAG = 20, CREST_SHARP = 10, CREST_REACH = 16, CREST_ABOVE = 60; // format 123: blocks summits rise and cols sink on a crest at most (x the noise, up to 1.5); blocks over the mean 16 (unzoomed) blocks round that make a crest fully; blocks over the sea it fades in from, fully at twice
@@ -407,6 +408,8 @@ public final class Terrain {
     private final boolean mouthBanks;     // a river falling to the sea across the coastal strip holds its banks up only near the fall: format 142
     private final boolean tieredFalls;    // big drops fall in 2-3 tiers with pools between: format 143
     private final boolean alcoves;        // caves behind waterfall curtains, carved by the generator (`alcove`): format 144
+    private final boolean poolRims;       // a bank inside the last plunge pool past the river's own lip joins the pool, not the rim: format 145
+    private final boolean riverValleys;   // the land beside a river held at its real water after troughs and falls, a 2-block rim, no lift above a lip: no levee walls: format 146
     private final boolean ruggedRock;     // hard rock (collision belts, arcs) keeps steep ridges however low it stands: format 122
     private final boolean jaggedCrests;   // high crests broken into many summits and cols: format 123
     private final boolean bareCrests;     // glacier ice fills the valleys up to a depth over their floor, ridges above it stand bare: format 124
@@ -614,6 +617,8 @@ public final class Terrain {
         mouthBanks = data.format >= 142;
         tieredFalls = data.format >= 143;
         alcoves = data.format >= 144;
+        poolRims = data.format >= 145;
+        riverValleys = data.format >= 146;
         ruggedRock = data.format >= 122;
         jaggedCrests = data.format >= 123;
         bareCrests = data.format >= 124;
@@ -2270,7 +2275,7 @@ public final class Terrain {
                 // From format 140 the land below the lip steps down only as wide as a gorge: lowered out to 2 banks, whole
                 // hillsides beside a big fall sank 30 blocks (seed 777, x 1620 z 3036) once the rim no longer held them.
                 float reach = trueBanks && level < river.y ? 4 + 1.2f * river.half : bank;
-                float shift = (level - river.y) * (1 - smoothstep((river.edge - reach) / reach));
+                float shift = (riverValleys ? Math.min(0, level - river.y) : level - river.y) * (1 - smoothstep((river.edge - reach) / reach)); // from 146 never up: heldBank holds the land at the pool above, the lift stood as a raised strip beside it
                 natural += shift;
                 ground += Math.round(shift);
                 ry = Math.max((int) Math.floor(level), SEA_Y - 1);
@@ -2284,6 +2289,7 @@ public final class Terrain {
             if (canyon) bank = wetGorge ? WET_GORGE_BANK + river.half + river.incision // steep and even: rain keeps no layered steps
                     : 12 + 2 * river.half + 1.5f * river.incision; // wide, stepping down in benches
         }
+        if (riverValleys && river != NO_RIVER && river.edge > 0 && surface >= SEA_Y && !inFjord && natural >= SEA_Y - 1) ground = heldBank(ground, surface, river.edge); // not a fjord or the sea floor: they filled with land
         // Alluvial fans: where a stream leaves its mountain valley for the dry plain it drops its gravel in a cone.
         if (landforms) for (Fan fan : deltasByCellFans.get(cell(iu, iv))) {
             double pu = wrapCells(u - fan.u) * blocksPerCell, pv = (v - fan.v) * blocksPerCell, d = hyp(pu, pv);
@@ -2641,8 +2647,16 @@ public final class Terrain {
      */
     private float fallLedge(River river, double x, double z, float bank) {
         float side = Math.clamp((river.edge + river.half) / (2 * bank), 0, 1);
-        float ledge = (rockFalls && rockStep(river.cell) >= ROCK_LIP ? 0.5f : 0.35f + 0.3f * hash01(river.cell + 1)) - 0.12f * (1 - side * side) + 0.05f * noise(x, z, 32, 30)
-                + (river.edge > 0 ? FALL_RIM * (trueBanks ? Math.max(0, 1 - river.edge / RIM_REACH) : 1) : 0); // from 140 tapering off the water: in full out to 2 banks it stood over the pool below as a wall (a player, x 363 z 141)
+        float bare = (rockFalls && rockStep(river.cell) >= ROCK_LIP ? 0.5f : 0.35f + 0.3f * hash01(river.cell + 1)) - 0.12f * (1 - side * side) + 0.05f * noise(x, z, 32, 30);
+        float ledge = bare + (river.edge > 0 ? (riverValleys ? rimShare(river) : FALL_RIM) * (trueBanks ? Math.max(0, 1 - river.edge / RIM_REACH) : 1) : 0); // from 140 tapering off the water: in full out to 2 banks it stood over the pool below as a wall (a player, x 363 z 141)
+        // From format 145 a bank column inside the last tier's plunge pool, past the river's own lip, is the pool: held at the
+        // upper level as the rim it stood as a one-block pillar 12 blocks over the pool round it (the player's waterfall, x 358
+        // z 144). The rim keeps the pool above from spilling onto dry land; spilling into the pool below is the waterfall.
+        if (poolRims && rockFalls && river.edge > 0) {
+            float drop = river.top - river.bottom, lip = Math.clamp(bare, 0.15f, 0.9f);
+            int k = tieredFalls ? tiers(river.cell, drop) : 1;
+            if (river.t >= tierLedge(lip, k - 1, k) && plunge(river, tierLedge(lip, k - 1, k), drop / k) >= 1) return lip;
+        }
         return Math.clamp(ledge, 0.15f, 0.9f);
     }
 
@@ -2667,6 +2681,24 @@ public final class Terrain {
         float step = (drop - 2 * ease) / tiers, low = p == tiers - 1 ? river.bottom + ease : river.top - ease - step * (p + 1);
         if (step < ALCOVE_MIN || into >= ALCOVE_DEPTH * (1 - across * across)) return 0;
         return (Math.max((int) Math.floor(low), SEA_Y - 1) + 1) * 16 + ALCOVE_HEIGHT;
+    }
+
+    /** Format 146: FALL_RIM's share of the reach cut to RIM_BLOCKS: on tiered falls the rim ran as far as the next lip, walling in every pool. */
+    private float rimShare(River river) {
+        int c = river.cell, r = data.receiver[c];
+        return r < 0 ? FALL_RIM : Math.min(FALL_RIM, RIM_BLOCKS / ((float) hyp(wrap(r % w - c % w), r / w - c / w) * blocksPerCell));
+    }
+
+    /**
+     * Format 146: base level (format 46) again after the glacial troughs and the falls, at the water the river really
+     * has. A trough's floor falls evenly between cells while its river comes down in steps, so the pools stood over the
+     * floor beside them, held in by banks raised as levees: a wall either side all down the river (x -15396 z -545: a pool
+     * at 228, the floor beside it 215-219, the bank 239). Now the land beside a river stands at least at its water plus
+     * BASE_GRADE a block, fading out from BASE_FULL to BASE_FULL + BASE_FADE: a river terrace, not a levee.
+     */
+    private static int heldBank(int ground, float surface, float edge) {
+        float floor = surface + 1 + BASE_GRADE * edge;
+        return floor <= ground ? ground : Math.round(ground + (floor - ground) * (1 - smoothstep((edge - BASE_FULL) / BASE_FADE)));
     }
 
     private float fallChance(int c) {
