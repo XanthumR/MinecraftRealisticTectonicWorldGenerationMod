@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.7 (2026-12-18)
 
 - **Ember's Atlas**: works alongside it. Its world map is on M, so with it installed the planet map opens with N
   (rebind it under Controls; an existing install keeps the key it saved).
