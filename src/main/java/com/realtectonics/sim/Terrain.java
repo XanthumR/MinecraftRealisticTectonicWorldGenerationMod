@@ -397,6 +397,7 @@ public final class Terrain {
     public final boolean fitStructures;   // structures fitted to our ground: beards in 3D, monuments on the sea floor, strongholds and trial chambers under it: format 139
     private final boolean trueBanks;      // banks held at the river's real water: sea level at a coastal fall, the lower level below a waterfall; a fall's rim and cut only near its river: format 140
     private final boolean rockFalls;      // waterfalls where hard rock gives way to soft, the lip at the change, plunge pools at their foot: format 141
+    private final boolean mouthBanks;     // a river falling to the sea across the coastal strip holds its banks up only near the fall: format 142
     private final boolean ruggedRock;     // hard rock (collision belts, arcs) keeps steep ridges however low it stands: format 122
     private final boolean jaggedCrests;   // high crests broken into many summits and cols: format 123
     private final boolean bareCrests;     // glacier ice fills the valleys up to a depth over their floor, ridges above it stand bare: format 124
@@ -601,6 +602,7 @@ public final class Terrain {
         fitStructures = data.format >= 139;
         trueBanks = data.format >= 140;
         rockFalls = data.format >= 141;
+        mouthBanks = data.format >= 142;
         ruggedRock = data.format >= 122;
         jaggedCrests = data.format >= 123;
         bareCrests = data.format >= 124;
@@ -2295,6 +2297,10 @@ public final class Terrain {
         // fall where it reaches the strip, instead of running perched beside a dry beach.
         int bankRy = ry; // the banks keep the river's own height, so the water above the fall stays enclosed
         if (simCalderas && shore < MOUTH_SHORE) ry = (int) (surface = SEA_Y - 1);
+        // From format 142 the banks hold the upper level only across the strip's inland half, where the water above the
+        // fall is, down to the sea's by its middle: held all the way they stood as levees ~26 blocks over the sea, a
+        // wall out into the water (a player's screenshot, x -229 z -137).
+        if (mouthBanks && ry < bankRy) bankRy = Math.round(ry + (bankRy - ry) * smoothstep(2 * shore / MOUTH_SHORE - 1));
         if (!inFjord && river.edge < bank && natural >= SEA_Y - 1) { // at the mouth the sea takes over
             float low = landforms ? lowland(u, v) : 0;
             if (river.edge <= 0 && braided) { // shallow channels threading between gravel bars
