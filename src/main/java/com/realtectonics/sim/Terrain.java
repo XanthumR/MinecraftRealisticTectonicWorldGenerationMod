@@ -39,6 +39,9 @@ public final class Terrain {
     static final float ROCK_LIP = 0.3f;   // format 141: hardness lost past which the lip sits at the rock change, halfway down the reach
     static final float POOL_SHARE = 0.8f, POOL_MAX = 12; // format 141: a plunge pool's depth below the bed, share of the drop and most blocks (x1.25 - hardness/2 below: real pools often as deep as the fall is tall)
     static final float POOL_WIDEN = 3;    // format 141: blocks a plunge pool reaches past the river's banks
+    static final float TIER_MIN = 20, TIER_THREE = 36; // format 143: blocks a reach drops to fall in up to 2 tiers, in up to 3
+    static final float TIER_GAP = 0.15f;  // format 143: share of a reach between one tier's lip and the next
+    static final float TIER_SEA = 8;      // format 143: blocks over the sea a fall's foot stands to come down in tiers
     static final float FALL_CHANCE = 0.4f, FALL_ALWAYS = 20; // share of steep reaches with falls; every reach dropping this far
     static final float GORGE_MIN = 12;   // blocks of drop per reach that make a narrow gorge
     static final float WET_GORGE_STEEP = 2; // format 74: blocks of drop per cell where a wet upland river starts cutting a gorge into limestone or marble; full at twice that
@@ -398,6 +401,7 @@ public final class Terrain {
     private final boolean trueBanks;      // banks held at the river's real water: sea level at a coastal fall, the lower level below a waterfall; a fall's rim and cut only near its river: format 140
     private final boolean rockFalls;      // waterfalls where hard rock gives way to soft, the lip at the change, plunge pools at their foot: format 141
     private final boolean mouthBanks;     // a river falling to the sea across the coastal strip holds its banks up only near the fall: format 142
+    private final boolean tieredFalls;    // big drops fall in 2-3 tiers with pools between: format 143
     private final boolean ruggedRock;     // hard rock (collision belts, arcs) keeps steep ridges however low it stands: format 122
     private final boolean jaggedCrests;   // high crests broken into many summits and cols: format 123
     private final boolean bareCrests;     // glacier ice fills the valleys up to a depth over their floor, ridges above it stand bare: format 124
@@ -603,6 +607,7 @@ public final class Terrain {
         trueBanks = data.format >= 140;
         rockFalls = data.format >= 141;
         mouthBanks = data.format >= 142;
+        tieredFalls = data.format >= 143;
         ruggedRock = data.format >= 122;
         jaggedCrests = data.format >= 123;
         bareCrests = data.format >= 124;
@@ -2255,7 +2260,13 @@ public final class Terrain {
                 float ledge = (rockFalls && rockStep(river.cell) >= ROCK_LIP ? 0.5f : 0.35f + 0.3f * hash01(river.cell + 1)) - 0.12f * (1 - side * side) + 0.05f * noise(x, z, 32, 30)
                         + (river.edge > 0 ? FALL_RIM * (trueBanks ? Math.max(0, 1 - river.edge / RIM_REACH) : 1) : 0), ease = FALL_EASE * drop; // from 140 tapering off the water: in full out to 2 banks it stood over the pool below as a wall (a player, x 363 z 141)
                 ledge = Math.clamp(ledge, 0.15f, 0.9f);
-                float level = river.t < ledge ? river.top - ease * river.t / ledge : river.bottom + ease * (1 - river.t) / (1 - ledge);
+                // From format 143 a big drop may fall in tiers (Multnomah, Gullfoss): equal steps TIER_GAP of the reach apart,
+                // still pools between them. One tier is the old single ledge.
+                int tiers = tieredFalls ? tiers(river.cell, drop) : 1, past = 0;
+                for (int i = 0; i < tiers; i++) if (river.t >= tierLedge(ledge, i, tiers)) past = i + 1;
+                float first = tierLedge(ledge, 0, tiers), last = tierLedge(ledge, tiers - 1, tiers);
+                float level = past == 0 ? river.top - ease * river.t / first : past == tiers ? river.bottom + ease * (1 - river.t) / (1 - last)
+                        : river.top - ease - (drop - 2 * ease) * past / tiers;
                 // From format 140 the land below the lip steps down only as wide as a gorge: lowered out to 2 banks, whole
                 // hillsides beside a big fall sank 30 blocks (seed 777, x 1620 z 3036) once the rim no longer held them.
                 float reach = trueBanks && level < river.y ? 4 + 1.2f * river.half : bank;
@@ -2264,7 +2275,7 @@ public final class Terrain {
                 ground += Math.round(shift);
                 ry = Math.max((int) Math.floor(level), SEA_Y - 1);
                 surface = level;
-                if (rockFalls && river.t >= ledge) plunge = plunge(river, ledge, drop);
+                if (rockFalls && past > 0 && (past == tiers || river.edge <= 0)) plunge = plunge(river, tierLedge(ledge, past - 1, tiers), drop / tiers); // a pool under each tier, past the banks only under the last (outer banks step down to the next tier sooner)
             }
             gorge = drop >= GORGE_MIN;
             canyon = !gorge && river.incision > 3;
@@ -2604,6 +2615,20 @@ public final class Terrain {
      * Format 141: waterfalls gather where a river leaves hard rock for soft (a fall line: the Piedmont onto the coastal
      * plain), and soft-over-hard reaches rarely fall: FALL_CHANCE by the hardness lost, within 0.1-0.9.
      */
+    /**
+     * Format 143: how many tiers the falls of the reach from cell c, dropping this far, come down in: some big ones stay
+     * one tall leap, and falls to the sea stay one (a pool between tiers over the low coast had its banks stand as walls).
+     */
+    private int tiers(int c, float drop) {
+        int r = data.receiver[c];
+        return drop < TIER_MIN || r < 0 || riverLevel[r] < SEA_Y + TIER_SEA ? 1 : 1 + (int) (hash01(c + 2) * (drop >= TIER_THREE ? 3 : 2));
+    }
+
+    /** Format 143: the lip of tier i of k: the first at the falls' own lip, the rest TIER_GAP apart below it (none above: the valley floor above a lip is lifted, and coastal falls stood pillars in the sea). */
+    private static float tierLedge(float ledge, int i, int k) {
+        return Math.clamp(ledge + i * TIER_GAP, 0.15f, 0.9f);
+    }
+
     private float fallChance(int c) {
         return Math.clamp(FALL_CHANCE + FALL_ROCK * rockStep(c), 0.1f, 0.9f);
     }
