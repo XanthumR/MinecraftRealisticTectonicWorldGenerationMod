@@ -410,6 +410,7 @@ public final class Terrain {
     private final boolean alcoves;        // caves behind waterfall curtains, carved by the generator (`alcove`): format 144
     private final boolean poolRims;       // a bank inside the last plunge pool past the river's own lip joins the pool, not the rim: format 145
     private final boolean riverValleys;   // the land beside a river held at its real water after troughs and falls, a 2-block rim, no lift above a lip: no levee walls: format 146
+    private final boolean outletBanks;    // a lake's shore ring leaves the banks of a river running out below it: format 147
     private final boolean ruggedRock;     // hard rock (collision belts, arcs) keeps steep ridges however low it stands: format 122
     private final boolean jaggedCrests;   // high crests broken into many summits and cols: format 123
     private final boolean bareCrests;     // glacier ice fills the valleys up to a depth over their floor, ridges above it stand bare: format 124
@@ -619,6 +620,7 @@ public final class Terrain {
         alcoves = data.format >= 144;
         poolRims = data.format >= 145;
         riverValleys = data.format >= 146;
+        outletBanks = data.format >= 147;
         ruggedRock = data.format >= 122;
         jaggedCrests = data.format >= 123;
         bareCrests = data.format >= 124;
@@ -2120,7 +2122,7 @@ public final class Terrain {
      * floor: the lowest a dry column may be cut to (format 93: a river bank's, else Integer.MIN_VALUE). bare: the land
      * before the river cut or raised it.
      */
-    private int[] lakeShore(float lakeness, float rain, float ly, float sill, int ground, int water, int floor, int bare) {
+    private int[] lakeShore(float lakeness, float rain, float ly, float sill, int ground, int water, int floor, int bare, boolean outletBank) {
         int salt = 0;
         if (!Float.isNaN(sill)) ground = Math.max(ground, Math.round(sill)); // the rock lip holding a higher lake above a lower one
         else if (!Float.isNaN(ly)) {
@@ -2158,7 +2160,9 @@ public final class Terrain {
                 // From format 73 not across the channel of a river at or below the lake: the ring filled the outlet with a strip of
                 // land between the lake and its river (the user: "the lakes borders cut the river"); now the lake spills
                 // into it, a step from water to lower water.
-                if (!(lakeOutlets && water != Column.NO_WATER && water <= ly)) ground = Math.max(ground, Math.round(ly - taper));
+                // From format 147 nor across an outlet river's banks: the ring stood them at the lake's level all along it, a
+                // wall 9 blocks over the river running out below (seed 777, x 10309 z 12236: lake 102, river 93, bank 102).
+                if (!(lakeOutlets && water != Column.NO_WATER && water <= ly) && !outletBank) ground = Math.max(ground, Math.round(ly - taper));
                 // Salt flats: a desert lake shrinks and leaves its old bed as a flat white crust around it.
                 if (landforms && rain < SALT_RAIN && lakeness > 0.08f && ground <= ly + SALT_RISE && (!folds || ground >= ly - SALT_RISE)) {
                     ground = (int) ly;
@@ -2388,7 +2392,8 @@ public final class Terrain {
             sill = near[1];
         }
         if (!Float.isNaN(ly)) { // the shores, in their own method: column() must stay under the JIT's 8,000 bytes
-            int[] lake = lakeShore(lakeness, rain, ly, sill, ground, water, lakeBanks && river.edge > 0 && river.edge < 1.5f ? ry - 1 : Integer.MIN_VALUE, Math.round(natural));
+            int[] lake = lakeShore(lakeness, rain, ly, sill, ground, water, lakeBanks && river.edge > 0 && river.edge < 1.5f ? ry - 1 : Integer.MIN_VALUE, Math.round(natural),
+                    outletBanks && river != NO_RIVER && river.edge > 0 && river.edge < bank && ry < ly - 1); // from 147 an outlet river's banks keep its own height
             ground = lake[0];
             water = lake[1];
             if (lake[2] != 0) cover = Cover.SALT;
