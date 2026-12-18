@@ -4,6 +4,10 @@
 
 - **Ember's Atlas**: works alongside it. Its world map is on M, so with it installed the planet map opens with N
   (rebind it under Controls; an existing install keeps the key it saved).
+- **No walls at river mouths**: where a river drops to the sea across the last strip of coast, its banks no longer stand
+  as a thin rock wall over the beach at the height the river had before it fell; below a waterfall the banks come down to
+  the lower water instead of standing beside the plunge pool as a wall, and the land beside a big waterfall is no longer
+  raised into wide shelves (new worlds only).
 
 ## 0.1.6.1 (2026-12-17)
 

@@ -34,6 +34,7 @@ public final class Terrain {
     static final float FALL_MIN = 8;     // blocks a reach drops before it falls at one ledge
     static final float FALL_EASE = 0.15f; // share of the drop left as gentle slope above and below the falls
     static final float FALL_RIM = 0.15f;  // of a reach: how far past the lip the banks stay at the upper level
+    static final float RIM_REACH = 8;     // format 140: blocks off the water over which that rim tapers away, a wedge beside the lip
     static final float FALL_CHANCE = 0.4f, FALL_ALWAYS = 20; // share of steep reaches with falls; every reach dropping this far
     static final float GORGE_MIN = 12;   // blocks of drop per reach that make a narrow gorge
     static final float WET_GORGE_STEEP = 2; // format 74: blocks of drop per cell where a wet upland river starts cutting a gorge into limestone or marble; full at twice that
@@ -390,6 +391,7 @@ public final class Terrain {
     private final boolean sharpRidges;    // Valleys' creep leaves crests sharp, rounds only lone spikes: format 137
     private final boolean broadMassifs;   // cells shed past 45°, valleys 0.7x: broad massifs instead of one-cell cones, for the look in game: format 138
     public final boolean fitStructures;   // structures fitted to our ground: beards in 3D, monuments on the sea floor, strongholds and trial chambers under it: format 139
+    private final boolean trueBanks;      // banks held at the river's real water: sea level at a coastal fall, the lower level below a waterfall; a fall's rim and cut only near its river: format 140
     private final boolean ruggedRock;     // hard rock (collision belts, arcs) keeps steep ridges however low it stands: format 122
     private final boolean jaggedCrests;   // high crests broken into many summits and cols: format 123
     private final boolean bareCrests;     // glacier ice fills the valleys up to a depth over their floor, ridges above it stand bare: format 124
@@ -592,6 +594,7 @@ public final class Terrain {
         sharpRidges = data.format >= 137;
         broadMassifs = data.format >= 138;
         fitStructures = data.format >= 139;
+        trueBanks = data.format >= 140;
         ruggedRock = data.format >= 122;
         jaggedCrests = data.format >= 123;
         bareCrests = data.format >= 124;
@@ -2230,7 +2233,7 @@ public final class Terrain {
             else ground = Math.min(ground, trough(SEA_Y - 2 - Math.min(40, 16 + 0.1f * (float) Math.sqrt(fjord.flow)), ground, tf));
             if (fjordArea < Hydrology.GLACIER_AREA && ice != Column.NO_WATER && ice < SEA_Y + FJORD_ICE) ice = Column.NO_WATER; // from 78 the sea took the trough: no ice hanging over it
         }
-        float bank = 8 + 2 * river.half, drop = river.top - river.bottom;
+        float bank = 8 + 2 * river.half, drop = river.top - river.bottom, surface = river.y; // surface: where the water really stands
         boolean gorge = false, canyon = false, wetGorge = false;
         if (landforms && !inFjord && river != NO_RIVER) {
             // Waterfalls: a steep reach drops at one ledge instead of a block at a time. Its valley floor is lifted above
@@ -2242,13 +2245,17 @@ public final class Terrain {
                 // upstream in the middle, where the water wears it back fastest: a horseshoe, not a weir.
                 float side = Math.clamp((river.edge + river.half) / (2 * bank), 0, 1);
                 float ledge = 0.35f + 0.3f * hash01(river.cell + 1) - 0.12f * (1 - side * side) + 0.05f * noise(x, z, 32, 30)
-                        + (river.edge > 0 ? FALL_RIM : 0), ease = FALL_EASE * drop;
+                        + (river.edge > 0 ? FALL_RIM * (trueBanks ? Math.max(0, 1 - river.edge / RIM_REACH) : 1) : 0), ease = FALL_EASE * drop; // from 140 tapering off the water: in full out to 2 banks it stood over the pool below as a wall (a player, x 363 z 141)
                 ledge = Math.clamp(ledge, 0.15f, 0.9f);
                 float level = river.t < ledge ? river.top - ease * river.t / ledge : river.bottom + ease * (1 - river.t) / (1 - ledge);
-                float shift = (level - river.y) * (1 - smoothstep((river.edge - bank) / bank));
+                // From format 140 the land below the lip steps down only as wide as a gorge: lowered out to 2 banks, whole
+                // hillsides beside a big fall sank 30 blocks (seed 777, x 1620 z 3036) once the rim no longer held them.
+                float reach = trueBanks && level < river.y ? 4 + 1.2f * river.half : bank;
+                float shift = (level - river.y) * (1 - smoothstep((river.edge - reach) / reach));
                 natural += shift;
                 ground += Math.round(shift);
                 ry = Math.max((int) Math.floor(level), SEA_Y - 1);
+                surface = level;
             }
             gorge = drop >= GORGE_MIN;
             canyon = !gorge && river.incision > 3;
@@ -2280,7 +2287,7 @@ public final class Terrain {
         // From format 22 a river is at sea level across the coastal strip: a steep coastal river drops to the sea in a
         // fall where it reaches the strip, instead of running perched beside a dry beach.
         int bankRy = ry; // the banks keep the river's own height, so the water above the fall stays enclosed
-        if (simCalderas && shore < MOUTH_SHORE) ry = SEA_Y - 1;
+        if (simCalderas && shore < MOUTH_SHORE) ry = (int) (surface = SEA_Y - 1);
         if (!inFjord && river.edge < bank && natural >= SEA_Y - 1) { // at the mouth the sea takes over
             float low = landforms ? lowland(u, v) : 0;
             if (river.edge <= 0 && braided) { // shallow channels threading between gravel bars
@@ -2534,8 +2541,11 @@ public final class Terrain {
         if (grabens) fold -= Math.round(faultUplift(x, z, u, v)); // a raised block carries its rock layers up with it
         // Province edges interfinger over a few dozen blocks instead of following the warped cell outline.
         Rock rock = Rock.of(data.rock[cell((int) Math.round(u + 0.4 * noise(x, z, 32, 8)), (int) Math.round(v + 0.4 * noise(x, z, 32, 9)))]);
-        if (concave && water == Column.NO_WATER && river != NO_RIVER && river.edge() > 0 && river.edge() < 2 && river.y() >= SEA_Y)
-            ground = Math.max(ground, (int) (levelBanks ? Math.floor(river.y() + BANK_PAD) : Math.ceil(river.y()))); // format 118: the bent land, then a glacial trough, left a bank under the water beside it; from 129 level with the water (which fills to floor(river.y)) unless the river nearly reaches the next block, not a block over it on every river
+        // From format 140 at the water the river really has: held at its level before it fell to the sea across the coastal
+        // strip, the banks stood as a thin wall over the beach and the river's mouth (a player's screenshot, x 391 z -151).
+        if (!trueBanks) surface = river.y();
+        if (concave && water == Column.NO_WATER && river != NO_RIVER && river.edge() > 0 && river.edge() < 2 && surface >= SEA_Y)
+            ground = Math.max(ground, (int) (levelBanks ? Math.floor(surface + BANK_PAD) : Math.ceil(river.y()))); // format 118: the bent land, then a glacial trough, left a bank under the water beside it; from 129 level with the water (which fills to floor(river.y)) unless the river nearly reaches the next block, not a block over it on every river
         // From format 38 a river waters its banks from below: through a desert it runs in a green strip (the Nile), wider
         // and greener the bigger the river.
         float big = wetBanks && river != NO_RIVER ? (float) Math.sqrt(Math.min(1, river.flow() / RIPARIAN_FLOW)) : 0;
