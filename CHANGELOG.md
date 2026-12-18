@@ -8,6 +8,9 @@
   as a thin rock wall over the beach at the height the river had before it fell; below a waterfall the banks come down to
   the lower water instead of standing beside the plunge pool as a wall, and the land beside a big waterfall is no longer
   raised into wide shelves (new worlds only).
+- **Plunge pools and fall lines**: the water at the foot of a waterfall digs a deep round pool, wider than the river and
+  deeper the taller the fall (up to 12 blocks under the riverbed); and rivers leaving hard rock (granite, folded mountain
+  rock) for soft sandstone and limestone fall there far more often, the lip right at the change (new worlds only).
 
 ## 0.1.6.1 (2026-12-17)
 
