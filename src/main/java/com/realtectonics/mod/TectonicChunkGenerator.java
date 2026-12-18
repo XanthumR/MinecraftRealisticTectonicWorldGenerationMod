@@ -407,6 +407,28 @@ public final class TectonicChunkGenerator extends NoiseBasedChunkGenerator {
         return chunk;
     }
 
+    /**
+     * Format 144: caves behind waterfall curtains (`Terrain.alcove`), carved here, after the caves are sealed from water: a column holds no air under rock. Only
+     * under river water over the sea, where a pool above a lip can be; ALCOVE_ROOF blocks of rock stay under its water.
+     */
+    private static void alcoves(ChunkAccess chunk, Terrain.Column[] cols) {
+        Terrain terrain = RealTectonics.terrain();
+        BlockPos.MutableBlockPos at = new BlockPos.MutableBlockPos();
+        int x0 = chunk.getPos().getMinBlockX(), z0 = chunk.getPos().getMinBlockZ();
+        for (int lz = 0; lz < 16; lz++)
+            for (int lx = 0; lx < 16; lx++) {
+                Terrain.Column c = cols[lx + 1 + (lz + 1) * 18];
+                if (c.water() == Terrain.Column.NO_WATER || c.water() <= c.ground() || c.water() < Terrain.SEA_Y) continue;
+                int a = terrain.alcove(x0 + lx, z0 + lz);
+                if (a == 0) continue;
+                int bottom = Math.floorDiv(a, 16), top = Math.min(bottom + Math.floorMod(a, 16) - 1, c.ground() - Terrain.ALCOVE_ROOF);
+                if (top < bottom + 2) continue; // too low to walk into under the pool above
+                for (int y = bottom; y <= top; y++) chunk.setBlockState(at.set(x0 + lx, y, z0 + lz), AIR, false);
+                // the roof is the column's rock: the riverbed's sand or gravel fell in, and the pool above after it
+                for (int y = top + 1; y <= top + Terrain.ALCOVE_ROOF; y++) chunk.setBlockState(at.set(x0 + lx, y, z0 + lz), rock(c, y), false);
+            }
+    }
+
     static final double SATURATED = 0.4583; // vanilla's density away from any surface: squeeze(1) = 1/2 - 1/24, all a structure's beard must beat
 
     /**
@@ -589,6 +611,7 @@ public final class TectonicChunkGenerator extends NoiseBasedChunkGenerator {
         BlockState[][] roofs = ceilings == null ? null : roofs(chunk, cols, ceilings);
         super.applyCarvers(region, seed, random, biomes, structures, chunk, step);
         sealCavesFromWater(chunk, cols, ceilings, roofs);
+        alcoves(chunk, cols); // after the sealing, which would close a cave beside the water it is meant to open onto
         if (RealTectonics.terrain().newBiomes && sulfurRock().length > 0) lineSulfurCaves(chunk, cols, sulfurRock());
     }
 

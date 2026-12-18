@@ -42,6 +42,10 @@ public final class Terrain {
     static final float TIER_MIN = 20, TIER_THREE = 36; // format 143: blocks a reach drops to fall in up to 2 tiers, in up to 3
     static final float TIER_GAP = 0.15f;  // format 143: share of a reach between one tier's lip and the next
     static final float TIER_SEA = 8;      // format 143: blocks over the sea a fall's foot stands to come down in tiers
+    static final float ALCOVE_DEPTH = 4;  // format 144: blocks a cave behind a waterfall reaches into the cliff, in the middle of the river
+    public static final int ALCOVE_HEIGHT = 5, ALCOVE_ROOF = 2; // format 144: its blocks of air over the pool below, and of rock it leaves under the pool above
+    static final float ALCOVE_SIDE = 1;   // format 144: blocks past the river's banks the cave reaches
+    static final float ALCOVE_CHANCE = 0.5f, ALCOVE_MIN = 8; // format 144: share of falls with one (more over soft rock), and blocks a tier must drop
     static final float FALL_CHANCE = 0.4f, FALL_ALWAYS = 20; // share of steep reaches with falls; every reach dropping this far
     static final float GORGE_MIN = 12;   // blocks of drop per reach that make a narrow gorge
     static final float WET_GORGE_STEEP = 2; // format 74: blocks of drop per cell where a wet upland river starts cutting a gorge into limestone or marble; full at twice that
@@ -402,6 +406,7 @@ public final class Terrain {
     private final boolean rockFalls;      // waterfalls where hard rock gives way to soft, the lip at the change, plunge pools at their foot: format 141
     private final boolean mouthBanks;     // a river falling to the sea across the coastal strip holds its banks up only near the fall: format 142
     private final boolean tieredFalls;    // big drops fall in 2-3 tiers with pools between: format 143
+    private final boolean alcoves;        // caves behind waterfall curtains, carved by the generator (`alcove`): format 144
     private final boolean ruggedRock;     // hard rock (collision belts, arcs) keeps steep ridges however low it stands: format 122
     private final boolean jaggedCrests;   // high crests broken into many summits and cols: format 123
     private final boolean bareCrests;     // glacier ice fills the valleys up to a depth over their floor, ridges above it stand bare: format 124
@@ -608,6 +613,7 @@ public final class Terrain {
         rockFalls = data.format >= 141;
         mouthBanks = data.format >= 142;
         tieredFalls = data.format >= 143;
+        alcoves = data.format >= 144;
         ruggedRock = data.format >= 122;
         jaggedCrests = data.format >= 123;
         bareCrests = data.format >= 124;
@@ -2251,15 +2257,9 @@ public final class Terrain {
         if (landforms && !inFjord && river != NO_RIVER) {
             // Waterfalls: a steep reach drops at one ledge instead of a block at a time. Its valley floor is lifted above
             // the ledge and cut down below it, fading out across three valley widths, so the pool above stays enclosed.
-            boolean falls = drop >= FALL_MIN && (hash01(river.cell) < (rockFalls ? fallChance(river.cell) : FALL_CHANCE) || drop >= FALL_ALWAYS);
+            boolean falls = falls(river, drop);
             if (falls && river.edge < 2 * bank) {
-                // The banks keep the upper level a little past the lip: a rock rim beside the falls, so the pool above
-                // never spills sideways where the lip line crosses the block grid at a slant. The lip itself curves
-                // upstream in the middle, where the water wears it back fastest: a horseshoe, not a weir.
-                float side = Math.clamp((river.edge + river.half) / (2 * bank), 0, 1);
-                float ledge = (rockFalls && rockStep(river.cell) >= ROCK_LIP ? 0.5f : 0.35f + 0.3f * hash01(river.cell + 1)) - 0.12f * (1 - side * side) + 0.05f * noise(x, z, 32, 30)
-                        + (river.edge > 0 ? FALL_RIM * (trueBanks ? Math.max(0, 1 - river.edge / RIM_REACH) : 1) : 0), ease = FALL_EASE * drop; // from 140 tapering off the water: in full out to 2 banks it stood over the pool below as a wall (a player, x 363 z 141)
-                ledge = Math.clamp(ledge, 0.15f, 0.9f);
+                float ledge = fallLedge(river, x, z, bank), ease = FALL_EASE * drop;
                 // From format 143 a big drop may fall in tiers (Multnomah, Gullfoss): equal steps TIER_GAP of the reach apart,
                 // still pools between them. One tier is the old single ledge.
                 int tiers = tieredFalls ? tiers(river.cell, drop) : 1, past = 0;
@@ -2627,6 +2627,46 @@ public final class Terrain {
     /** Format 143: the lip of tier i of k: the first at the falls' own lip, the rest TIER_GAP apart below it (none above: the valley floor above a lip is lifted, and coastal falls stood pillars in the sea). */
     private static float tierLedge(float ledge, int i, int k) {
         return Math.clamp(ledge + i * TIER_GAP, 0.15f, 0.9f);
+    }
+
+    /** Whether the reach a river column lies on, dropping this many blocks, falls at a ledge. */
+    private boolean falls(River river, float drop) {
+        return drop >= FALL_MIN && (hash01(river.cell) < (rockFalls ? fallChance(river.cell) : FALL_CHANCE) || drop >= FALL_ALWAYS);
+    }
+
+    /**
+     * A waterfall's lip at this column, as a share of its reach. The banks keep the upper level a little past the lip: a
+     * rock rim beside the falls, so the pool above never spills sideways where the lip line crosses the block grid at a
+     * slant. The lip itself curves upstream in the middle, where the water wears it back fastest: a horseshoe, not a weir.
+     */
+    private float fallLedge(River river, double x, double z, float bank) {
+        float side = Math.clamp((river.edge + river.half) / (2 * bank), 0, 1);
+        float ledge = (rockFalls && rockStep(river.cell) >= ROCK_LIP ? 0.5f : 0.35f + 0.3f * hash01(river.cell + 1)) - 0.12f * (1 - side * side) + 0.05f * noise(x, z, 32, 30)
+                + (river.edge > 0 ? FALL_RIM * (trueBanks ? Math.max(0, 1 - river.edge / RIM_REACH) : 1) : 0); // from 140 tapering off the water: in full out to 2 banks it stood over the pool below as a wall (a player, x 363 z 141)
+        return Math.clamp(ledge, 0.15f, 0.9f);
+    }
+
+    /**
+     * Format 144: a cave behind a waterfall's curtain. The spray wears the cliff back under the lip, softer rock faster,
+     * so the water falls clear in front of a hollow you can walk into from the plunge pool's edge (Seljalandsfoss). Under
+     * the last ALCOVE_DEPTH blocks of the pool above the first lip (the middle deepest, within the river and ALCOVE_SIDE past its
+     * banks): the lowest y of air, one over the pool below, times 16 plus ALCOVE_HEIGHT; 0 for none. The generator carves it,
+     * leaving ALCOVE_ROOF blocks of rock under the pool above: columns hold no air under rock.
+     */
+    public int alcove(int bx, int bz) {
+        if (!alcoves) return 0;
+        double x = bx / (double) zoom, z = bz / (double) zoom, u = warpU(x, z), v = warpV(x, z);
+        River river = riverAt(x, z, u, v);
+        float drop = river.top - river.bottom;
+        if (river == NO_RIVER || river.edge > ALCOVE_SIDE || !falls(river, drop) || hash01(river.cell + 3) >= ALCOVE_CHANCE + rockStep(river.cell)) return 0;
+        float ledge = fallLedge(river, x, z, 8 + 2 * river.half), ease = FALL_EASE * drop;
+        int tiers = tieredFalls ? tiers(river.cell, drop) : 1, p = 0, r = data.receiver[river.cell]; // p: the first lip only, a tier's own plunge pool fills the cliff under the next
+        if (river.t >= tierLedge(ledge, p, tiers) || r < 0) return 0;
+        float len = (float) hyp(wrap(r % w - river.cell % w), r / w - river.cell / w) * blocksPerCell;
+        float into = (tierLedge(ledge, p, tiers) - river.t) * len, across = (river.edge + river.half) / (river.half + ALCOVE_SIDE);
+        float step = (drop - 2 * ease) / tiers, low = p == tiers - 1 ? river.bottom + ease : river.top - ease - step * (p + 1);
+        if (step < ALCOVE_MIN || into >= ALCOVE_DEPTH * (1 - across * across)) return 0;
+        return (Math.max((int) Math.floor(low), SEA_Y - 1) + 1) * 16 + ALCOVE_HEIGHT;
     }
 
     private float fallChance(int c) {
