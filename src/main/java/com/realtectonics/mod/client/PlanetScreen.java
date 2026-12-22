@@ -145,6 +145,12 @@ public final class PlanetScreen extends Screen {
         addRenderableWidget(tip(new Slider(cx - 155, y, "Temperature (°C)", -10, 10, settings.warmer(), false, true, v -> settings = settings.withWarmer((float) v)), "The whole planet warmer or colder than its simulated climate. Colder: more taiga, tundra, snow and glaciers, fewer jungles. Warmer: more jungle and desert, less ice."));
         addRenderableWidget(tip(new Slider(cx + 5, y, "Rainfall", 0.5, 2, settings.rain(), true, true, v -> settings = settings.withRain((float) v)), "How much rain falls, against the simulated climate. Wetter: smaller deserts, more forest and grassland, bigger rivers. Drier: the opposite."));
         y += 24;
+        addRenderableWidget(tip(CycleButton.<Boolean>builder(on -> Component.literal(on ? "Deposits" : "Everywhere"))
+                .withValues(true, false)
+                .withInitialValue(settings.scarceOres())
+                .create(cx - 155, y, 150, 20, Component.literal("Ores"), (button, on) -> settings = settings.withScarceOres(on)),
+                "Deposits: ore lies where the geology put it (copper under old volcanoes, iron in folded rock, gold in rivers...) and is scarce elsewhere. Everywhere: vanilla's ores as common as usual everywhere, the deposits on top."));
+        y += 24;
         addRenderableWidget(Button.builder(Component.literal("New planet"), b -> {
             seed = WorldOptions.randomSeed();
             parent.getUiState().setSeed(Long.toString(seed));
@@ -187,7 +193,7 @@ public final class PlanetScreen extends Screen {
     }
 
     private int mapWidth() {
-        return Math.max(100, Math.min(width - 40, (height - 24 - 8 - 8 * 24 - 8) * 2));
+        return Math.max(100, Math.min(width - 40, (height - 24 - 8 - 9 * 24 - 8) * 2));
     }
 
     private void simulate() {

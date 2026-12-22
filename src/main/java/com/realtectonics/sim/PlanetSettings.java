@@ -16,10 +16,12 @@ package com.realtectonics.sim;
  * warmer: °C the whole planet is warmer (negative: colder) than its simulated climate: more taiga, tundra and ice, or
  * more jungle and desert. rain: times the simulated rain: wetter shrinks the deserts and grows the forests. Both feed the
  * rivers, glaciers and biomes; 0 and 1 are the plain simulation, which worlds from before the settings keep.
+ * scarceOres: vanilla's ores thinned to a third outside the geology's deposits (format 92+), so rich ore lies where the
+ * geology put it; off, they stay as common as in vanilla everywhere and the deposits come on top. Blocks only, no new simulation.
  */
 public record PlanetSettings(int width, int plates, float oceanFraction, float mountainScale, int zoom, float volcanoes,
                              int steps, float riverWidth, boolean earth, boolean mediumContinents, float cliffHeight, int start,
-                             float warmer, float rain) {
+                             float warmer, float rain, boolean scarceOres) {
     public static final float CLIFF_HEIGHT = 24; // Terrain.TABLE_STEP
     public static final String[] START_NAMES = {"Anywhere", "Europe", "North America", "South America", "Africa", "Asia", "Australia"};
     static final double[][] START_PLACES = {null, {51.5, 0}, {39, -98}, {-15, -55}, {5, 20}, {35, 105}, {-30, 145}}; // latitude, longitude: Greenwich, so X runs with real longitude; Kansas; Mato Grosso; the Congo; China; New South Wales
@@ -29,7 +31,7 @@ public record PlanetSettings(int width, int plates, float oceanFraction, float m
     public static final int MAX_PLATES = 256; // plates are saved as one byte per cell
 
     public PlanetSettings(int width, int plates, float oceanFraction, float mountainScale, int zoom, float volcanoes, int steps, float riverWidth, boolean earth) {
-        this(width, plates, oceanFraction, mountainScale, zoom, volcanoes, steps, riverWidth, earth, false, CLIFF_HEIGHT, EUROPE, 0, 1);
+        this(width, plates, oceanFraction, mountainScale, zoom, volcanoes, steps, riverWidth, earth, false, CLIFF_HEIGHT, EUROPE, 0, 1, true);
     }
 
     public PlanetSettings(int width, int plates, float oceanFraction, float mountainScale, int zoom, float volcanoes, int steps, float riverWidth) {
@@ -59,43 +61,43 @@ public record PlanetSettings(int width, int plates, float oceanFraction, float m
     }
 
     public PlanetSettings withWidth(int v) {
-        return new PlanetSettings(v, plates, oceanFraction, mountainScale, zoom, volcanoes, steps, riverWidth, earth, mediumContinents, cliffHeight, start, warmer, rain);
+        return new PlanetSettings(v, plates, oceanFraction, mountainScale, zoom, volcanoes, steps, riverWidth, earth, mediumContinents, cliffHeight, start, warmer, rain, scarceOres);
     }
 
     public PlanetSettings withPlates(int v) {
-        return new PlanetSettings(width, v, oceanFraction, mountainScale, zoom, volcanoes, steps, riverWidth, earth, mediumContinents, cliffHeight, start, warmer, rain);
+        return new PlanetSettings(width, v, oceanFraction, mountainScale, zoom, volcanoes, steps, riverWidth, earth, mediumContinents, cliffHeight, start, warmer, rain, scarceOres);
     }
 
     public PlanetSettings withOceanFraction(float v) {
-        return new PlanetSettings(width, plates, v, mountainScale, zoom, volcanoes, steps, riverWidth, earth, mediumContinents, cliffHeight, start, warmer, rain);
+        return new PlanetSettings(width, plates, v, mountainScale, zoom, volcanoes, steps, riverWidth, earth, mediumContinents, cliffHeight, start, warmer, rain, scarceOres);
     }
 
     public PlanetSettings withMountainScale(float v) {
-        return new PlanetSettings(width, plates, oceanFraction, v, zoom, volcanoes, steps, riverWidth, earth, mediumContinents, cliffHeight, start, warmer, rain);
+        return new PlanetSettings(width, plates, oceanFraction, v, zoom, volcanoes, steps, riverWidth, earth, mediumContinents, cliffHeight, start, warmer, rain, scarceOres);
     }
 
     public PlanetSettings withZoom(int v) {
-        return new PlanetSettings(width, plates, oceanFraction, mountainScale, v, volcanoes, steps, riverWidth, earth, mediumContinents, cliffHeight, start, warmer, rain);
+        return new PlanetSettings(width, plates, oceanFraction, mountainScale, v, volcanoes, steps, riverWidth, earth, mediumContinents, cliffHeight, start, warmer, rain, scarceOres);
     }
 
     public PlanetSettings withVolcanoes(float v) {
-        return new PlanetSettings(width, plates, oceanFraction, mountainScale, zoom, v, steps, riverWidth, earth, mediumContinents, cliffHeight, start, warmer, rain);
+        return new PlanetSettings(width, plates, oceanFraction, mountainScale, zoom, v, steps, riverWidth, earth, mediumContinents, cliffHeight, start, warmer, rain, scarceOres);
     }
 
     public PlanetSettings withSteps(int v) {
-        return new PlanetSettings(width, plates, oceanFraction, mountainScale, zoom, volcanoes, v, riverWidth, earth, mediumContinents, cliffHeight, start, warmer, rain);
+        return new PlanetSettings(width, plates, oceanFraction, mountainScale, zoom, volcanoes, v, riverWidth, earth, mediumContinents, cliffHeight, start, warmer, rain, scarceOres);
     }
 
     public PlanetSettings withEarth(boolean v) {
-        return new PlanetSettings(width, plates, oceanFraction, mountainScale, zoom, volcanoes, steps, riverWidth, v, mediumContinents, cliffHeight, start, warmer, rain);
+        return new PlanetSettings(width, plates, oceanFraction, mountainScale, zoom, volcanoes, steps, riverWidth, v, mediumContinents, cliffHeight, start, warmer, rain, scarceOres);
     }
 
     public PlanetSettings withMediumContinents(boolean v) {
-        return new PlanetSettings(width, plates, oceanFraction, mountainScale, zoom, volcanoes, steps, riverWidth, earth, v, cliffHeight, start, warmer, rain);
+        return new PlanetSettings(width, plates, oceanFraction, mountainScale, zoom, volcanoes, steps, riverWidth, earth, v, cliffHeight, start, warmer, rain, scarceOres);
     }
 
     public PlanetSettings withCliffHeight(float v) {
-        return new PlanetSettings(width, plates, oceanFraction, mountainScale, zoom, volcanoes, steps, riverWidth, earth, mediumContinents, v, start, warmer, rain);
+        return new PlanetSettings(width, plates, oceanFraction, mountainScale, zoom, volcanoes, steps, riverWidth, earth, mediumContinents, v, start, warmer, rain, scarceOres);
     }
 
     /** Where on the planet spawn goes, as latitude and longitude; null: anywhere (and always on a simulated planet). */
@@ -104,18 +106,22 @@ public record PlanetSettings(int width, int plates, float oceanFraction, float m
     }
 
     public PlanetSettings withStart(int v) {
-        return new PlanetSettings(width, plates, oceanFraction, mountainScale, zoom, volcanoes, steps, riverWidth, earth, mediumContinents, cliffHeight, v, warmer, rain);
+        return new PlanetSettings(width, plates, oceanFraction, mountainScale, zoom, volcanoes, steps, riverWidth, earth, mediumContinents, cliffHeight, v, warmer, rain, scarceOres);
     }
 
     public PlanetSettings withWarmer(float v) {
-        return new PlanetSettings(width, plates, oceanFraction, mountainScale, zoom, volcanoes, steps, riverWidth, earth, mediumContinents, cliffHeight, start, v, rain);
+        return new PlanetSettings(width, plates, oceanFraction, mountainScale, zoom, volcanoes, steps, riverWidth, earth, mediumContinents, cliffHeight, start, v, rain, scarceOres);
     }
 
     public PlanetSettings withRain(float v) {
-        return new PlanetSettings(width, plates, oceanFraction, mountainScale, zoom, volcanoes, steps, riverWidth, earth, mediumContinents, cliffHeight, start, warmer, v);
+        return new PlanetSettings(width, plates, oceanFraction, mountainScale, zoom, volcanoes, steps, riverWidth, earth, mediumContinents, cliffHeight, start, warmer, v, scarceOres);
+    }
+
+    public PlanetSettings withScarceOres(boolean v) {
+        return new PlanetSettings(width, plates, oceanFraction, mountainScale, zoom, volcanoes, steps, riverWidth, earth, mediumContinents, cliffHeight, start, warmer, rain, v);
     }
 
     public PlanetSettings withRiverWidth(float v) {
-        return new PlanetSettings(width, plates, oceanFraction, mountainScale, zoom, volcanoes, steps, v, earth, mediumContinents, cliffHeight, start, warmer, rain);
+        return new PlanetSettings(width, plates, oceanFraction, mountainScale, zoom, volcanoes, steps, v, earth, mediumContinents, cliffHeight, start, warmer, rain, scarceOres);
     }
 }

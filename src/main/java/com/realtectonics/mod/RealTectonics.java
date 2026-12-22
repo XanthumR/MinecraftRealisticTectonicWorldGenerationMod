@@ -50,6 +50,7 @@ public final class RealTectonics {
 
     // ponytail: one planet per running server; fine for single-player and dedicated servers
     private static volatile Terrain terrain;
+    private static volatile PlanetSettings settings = PlanetSettings.DEFAULT; // the loaded world's (settingsFor)
     private static volatile MinecraftServer server; // for the registries the cave field is built from
 
     /** A planet the world-creation preview already simulated; the new world takes it instead of simulating again. */
@@ -79,6 +80,11 @@ public final class RealTectonics {
     /** The running planet, or null when no Tectonic Planet world is loaded in this game. */
     static net.minecraft.core.RegistryAccess registries() {
         return server.registryAccess();
+    }
+
+    /** The world's planet settings as loaded (settings.json's on a dedicated server, else level.dat's). */
+    static PlanetSettings settings() {
+        return settings;
     }
 
     public static Terrain terrainOrNull() {
@@ -120,6 +126,7 @@ public final class RealTectonics {
                 }
                 data.save(file);
             }
+            RealTectonics.settings = settings;
             terrain = new Terrain(data, seed, settings.mountainScale(), settings.zoom(), settings.riverWidth(), settings.cliffHeight(), settings.startPlace());
         } catch (IOException e) {
             throw new UncheckedIOException("Could not load or save " + file, e);
@@ -128,7 +135,7 @@ public final class RealTectonics {
 
     /** The keys config/realtectonics-planet.json may set: the planet settings' own (TectonicChunkGenerator.PLANET_CODEC). */
     private static final java.util.Set<String> PLANET_KEYS = java.util.Set.of("width", "plates", "ocean_fraction", "mountain_scale", "zoom", "volcanoes",
-            "steps", "river_width", "earth", "medium_continents", "cliff_height", "start", "warmer", "rain");
+            "steps", "river_width", "earth", "medium_continents", "cliff_height", "start", "warmer", "rain", "scarce_ores");
 
     /**
      * The planet's settings. A headless server has no settings screen, so a new world on a dedicated server takes the keys
