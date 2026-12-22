@@ -267,6 +267,7 @@ public final class Terrain {
     static final float CLIFF_METRES = 250, CLIFF_HEIGHT = 30;   // hard coasts above this get cliffs up to this many blocks
     static final float STACK_REACH = 0.12f, STACK_NOISE = 0.72f; // how far out sea stacks stand, and how rare they are
     static final float BARRIER_METRES = 120;                  // soft coasts lower than this get barrier islands
+    static final float BAR_CREST = 1.2f, BAR_SEA = 22, BAR_LAGOON = 32, BAR_DIVE = 8; // format 148: blocks its crest stands over SEA_Y; blocks it falls per land-mask unit to each side (about a beach's slope); blocks the crest sinks where an inlet cuts it
     static final float BARRIER_AT = 0.22f, BARRIER_HALF = 0.05f;  // offshore, in land-mask units: the island's middle and half width
     static final float CANYON_CUT = 0.8f, CANYON_MAX = 50; // canyon depth: share of the height above CANYON_HEIGHT; deepest cut // straight pieces per river reach when measuring distance to its curve
     static final double BULGE = 0.5;   // cells a reach's curve can stray from the straight line between its cells
@@ -410,6 +411,7 @@ public final class Terrain {
     private final boolean alcoves;        // caves behind waterfall curtains, carved by the generator (`alcove`): format 144
     private final boolean poolRims;       // a bank inside the last plunge pool past the river's own lip joins the pool, not the rim: format 145
     private final boolean riverValleys;   // the land beside a river held at its real water after troughs and falls, a 2-block rim, no lift above a lip: no levee walls: format 146
+    private final boolean softBars;       // barrier islands slope up out of the sea and dive under at their ends: format 148
     private final boolean outletBanks;    // a lake's shore ring leaves the banks of a river running out below it: format 147
     private final boolean ruggedRock;     // hard rock (collision belts, arcs) keeps steep ridges however low it stands: format 122
     private final boolean jaggedCrests;   // high crests broken into many summits and cols: format 123
@@ -621,6 +623,7 @@ public final class Terrain {
         poolRims = data.format >= 145;
         riverValleys = data.format >= 146;
         outletBanks = data.format >= 147;
+        softBars = data.format >= 148;
         ruggedRock = data.format >= 122;
         jaggedCrests = data.format >= 123;
         bareCrests = data.format >= 124;
@@ -1874,7 +1877,7 @@ public final class Terrain {
             above = Math.max(0, Math.min(room, natural - SEA_Y));
             natural += (zoom - 1) * HILLS * (noise(x, z, 128, 18) + 0.5f * noise(x, z, 64, 19)) * (1 + 0.02f * above) * smoothstep(above / 12);
         }
-        if (landforms && Math.abs(shore) < 0.3f) natural = coast(x, z, u, v, shore, natural);
+        if (landforms && Math.abs(shore) < (softBars ? 0.5f : 0.3f)) natural = coast(x, z, u, v, shore, natural);
         if (folds && natural > SEA_Y + 2) natural += foothills(x, z, u, v, natural);
         // Massifs: a range is many peaks, spurs and deep valleys, not one dome. Ridged relief at the 128-512 block
         // scale, growing with height, so plains stay calm and the highest ranges are cut the deepest.
@@ -3035,6 +3038,7 @@ public final class Terrain {
         float cliff = cubic(cliffy, u, v) * smoothstep((noise(x, z, 256, 31) + 0.35f) / 0.3f); // cliffs come and go along a coast
         float inland = cubic(groundY, u, v) - SEA_Y, barrier = cubic(barriers, u, v) * (1 - cliff) * smoothstep(noise(x, z, 512, 36) * 2);
         inland = Math.max(inland, CLIFF_HEIGHT * 0.5f); // cliffs stand on the hills behind the flattened shore
+        if (softBars && shore < 0 && (cliff <= 0.05f || shore <= -0.3f)) return sandbar(x, z, -shore, natural, barrier * (1 - smoothstep(cliff / 0.05f)));
         if (cliff > 0.05f) {
             float height = Math.min(CLIFF_HEIGHT * cliff * (0.7f + 0.3f * noise(x, z, 64, 35)), inland);
             if (shore > 0) return Math.max(natural, SEA_Y - 1 + height * smoothstep(shore / 0.03f));
@@ -3048,6 +3052,22 @@ public final class Terrain {
             if (out < BARRIER_AT) return Math.min(natural, SEA_Y - 2 - 1.5f * smoothstep(out / BARRIER_AT)); // the lagoon
         }
         return natural;
+    }
+
+    /**
+     * Format 148: a barrier island is sand the waves heaped up from the sea floor, so it slopes into the water on both
+     * sides, and at an inlet or where the soft coast ends its crest dips under and runs on as a shoal. Before, a band of
+     * the coast was set to 1-3 blocks over the sea and cut off at its edge: a slab with walls 4 blocks tall (a player's
+     * screenshot, x 31 z -2577). out: how far offshore, in land-mask units; soft: 0-1, how much of a barrier coast it is.
+     */
+    private float sandbar(double x, double z, float out, float natural, float soft) {
+        soft = smoothstep((soft - 0.15f) / 0.3f);
+        if (soft <= 0) return natural;
+        float lagoon = Math.min(natural, SEA_Y - 2 - 1.5f * smoothstep(out / BARRIER_AT)); // shallow behind the island, back to the open sea floor past it
+        natural += (lagoon - natural) * soft * (1 - smoothstep((out - BARRIER_AT) / BARRIER_HALF));
+        float whole = soft * smoothstep((noise(x, z, 128, 33) + 0.7f) / 0.3f), off = out - BARRIER_AT;
+        float crest = SEA_Y + BAR_CREST + 1.5f * Math.max(0, fine(x, z, 16, 34)) - BAR_DIVE * (1 - whole);
+        return Math.max(natural, crest - (off > 0 ? BAR_SEA * off : -BAR_LAGOON * off));
     }
 
     /**

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Smoother sandbars**: the sandy barrier islands off soft coasts now slope up out of the sea like the mainland's beaches,
+  and dip under the water at their ends, instead of standing as flat slabs with walls 4 blocks tall (new worlds only).
 - **Geologist's Hammer**: a new tool that explains the land. Point it at ground, water or a mountain up to 128 blocks away
   and use it: it names the landform (glacial valley, caldera, fault block, waterfall...), says how the planet made it, what
   rock it is, and whether ore is likely below. Craft it from an iron ingot, a copper ingot and two sticks. Works in worlds
