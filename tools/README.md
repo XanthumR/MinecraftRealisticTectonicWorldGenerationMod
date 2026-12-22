@@ -31,6 +31,7 @@ one before trusting it.
 | `biomeedge.jsh` | Desert next to snow (0%) |
 | `tune.sh` | Earth climate vs the real Köppen map in one go (`earthclim.jsh` → `koppen.py` → `kregion.py`); pass `-R-D` knobs. `earthclim.jsh -Dseed=N` + `kdry.py` give a random planet's desert shares, `kshares.py` Earth's per region, `climrow.jsh` rain along one latitude, `climtime.jsh` Huge simulation time, `randmap.jsh` a random planet's map and ice share (`-Dwidth`, `-Dmedium=true`); `-R-Dwidth=2048` on `tune.sh` checks planet size doesn't change the climate |
 | `faultblocks.jsh` | Format 75: share of land back-arc extension stretched and the strongest spots in blocks (seed 777: 2.1%, 0.5% over half) |
+| `hammer.jsh` | The geologist's hammer over the planet: how often each landform is told, an example of each, and answers that contradict the column (must be 0) (`-Dplanet`), ~45 s |
 | `landforms.jsh` | One example spot of each tectonic landform on a planet (fold, volcano, plateau, trench, arc, ridge, shelf, transform), in blocks and cells (`-Dplanet -Dseed`) |
 | `seafloor.py` | Shaded relief of a planet's cells with the sea drained, like a bathymetry map: `python tools/seafloor.py planet.bin out.png cellX cellY [width] [height]` (`trench` for the deepest sea floor) |
 | `plateaus.py` | High, flat land with steep edges away from volcanoes: `python tools/plateaus.py planet.bin [count]` |

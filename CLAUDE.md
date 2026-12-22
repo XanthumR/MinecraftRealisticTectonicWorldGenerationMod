@@ -82,6 +82,9 @@ gameplay** and play-tests in the client themselves.
     inside it (they ran back into the crater), fill-and-spill over hollows (`spillPath`), cool to basalt in batches. Camera shake is the
     `Quake` packet read by `client/Shake`; the dark column is our own `ash_cloud` particle (`client/AshCloud`, vanilla big smoke tinted).
     Test on the dev server: seed 777's vent at 704 96 (forceload 512 -96 895 287 in four parts), `mcablocks.py` before and after.
+  - `GeologistHammer`: the item that explains the ground it is pointed at (`Survey.explain`; `Terrain.landform` picks the `Landform` by asking
+    the same fields and tests `surface()`/`column()` build from). Read-only, so no format flag; **a new landform needs an entry in `Landform`
+    and a test in `Terrain.landform`**. `tools/hammer.jsh`: contradictions 0.
   - `client/`: `PlanetScreen` sliders and a flat or 3D map (`sim/Relief`: voxel-space heightfield in the game's proportions; `tools/relief.jsh` renders it), `MapScreen`.
 
 ## The user's principle: simulate, don't stamp

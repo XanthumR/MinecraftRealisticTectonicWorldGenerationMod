@@ -38,6 +38,8 @@ public final class RealTectonics {
 
     private static final DeferredRegister<MapCodec<? extends ChunkGenerator>> GENERATORS = DeferredRegister.create(Registries.CHUNK_GENERATOR, MODID);
     private static final DeferredRegister<MapCodec<? extends BiomeSource>> BIOME_SOURCES = DeferredRegister.create(Registries.BIOME_SOURCE, MODID);
+    private static final DeferredRegister.Items ITEMS = DeferredRegister.createItems(MODID);
+    private static final java.util.function.Supplier<GeologistHammer> HAMMER = ITEMS.register("geologist_hammer", () -> new GeologistHammer(new net.minecraft.world.item.Item.Properties().stacksTo(1)));
     private static final DeferredRegister<net.minecraft.core.particles.ParticleType<?>> PARTICLES = DeferredRegister.create(Registries.PARTICLE_TYPE, MODID);
     /** An eruption column's ash (client/AshCloud); always shown, however far or however many particles the player allows. */
     public static final java.util.function.Supplier<net.minecraft.core.particles.SimpleParticleType> ASH_CLOUD =
@@ -66,6 +68,10 @@ public final class RealTectonics {
         GENERATORS.register(modBus);
         BIOME_SOURCES.register(modBus);
         PARTICLES.register(modBus);
+        ITEMS.register(modBus);
+        modBus.addListener((net.neoforged.neoforge.event.BuildCreativeModeTabContentsEvent e) -> {
+            if (e.getTabKey() == net.minecraft.world.item.CreativeModeTabs.TOOLS_AND_UTILITIES) e.accept(HAMMER.get());
+        });
         modBus.addListener(MapTeleport::register);
         modBus.addListener(Quake::register);
         NeoForge.EVENT_BUS.addListener(RealTectonics::onServerAboutToStart);

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Geologist's Hammer**: a new tool that explains the land. Point it at ground, water or a mountain up to 128 blocks away
+  and use it: it names the landform (glacial valley, caldera, fault block, waterfall...), says how the planet made it, what
+  rock it is, and whether ore is likely below. Craft it from an iron ingot, a copper ingot and two sticks. Works in worlds
+  you already have.
 - **Ores setting**: a new "Ores" button on the planet screen. Deposits (the default, as before): ore lies where the
   geology put it and is scarce elsewhere. Everywhere: vanilla's ores stay as common as usual everywhere, with the deposits
   on top (about 2.5x the ore). On a dedicated server: `"scarce_ores": false` in `config/realtectonics-planet.json`.

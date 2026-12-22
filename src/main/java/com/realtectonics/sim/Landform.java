@@ -1,0 +1,73 @@
+package com.realtectonics.sim;
+
+/** What a spot is and how the planet made it, for the geologist's hammer (Terrain.landform decides which). */
+public enum Landform {
+    HOT_SPRING("Hot spring", "Rain sinks to the hot rock under a young volcano and rises again as steaming water. The pale rim is sinter, minerals it left behind."),
+    TRAVERTINE("Travertine terraces", "Hot water rises along a fault through limestone and drops the lime it dissolved, building pools like steps."),
+    FAIRY_CHIMNEY("Fairy chimneys", "Rain cut into soft tuff from a giant eruption. Harder rock on top shielded the pillars under it."),
+    CENOTE("Cenote", "Rain dissolved the limestone from below until the roof of a cave fell in, down to the groundwater."),
+    OASIS("Oasis", "Groundwater comes to the surface here in the middle of the desert, and plants crowd round it."),
+    POND("Pond", "Rain fills a small hollow in wet, level ground."),
+    SALT_FLAT("Salt flat", "A lake dried up here. The water left, its salt stayed."),
+    GLACIER("Glacier", "More snow falls than melts, so it packed into ice that creeps downhill and grinds the valley under it."),
+    MORAINE("Moraine", "Rubble a glacier carried on its back or pushed ahead of it, left in a ridge."),
+    ATOLL("Atoll", "A volcano sank into a warm sea, but the coral reef round it kept growing up to the light. Only the ring is left."),
+    LAVA_LAKE("Lava lake", "This volcano is still erupting: magma stands open in its crater."),
+    CRATER("Volcanic crater", "Eruptions blew out the volcano's summit and left this pit over the vent."),
+    CALDERA("Caldera", "A great eruption emptied the magma chamber, and the volcano's top fell into the hole."),
+    SUPERVOLCANO("Supervolcano caldera", "Magma pooled under thick crust until one giant eruption. The ground above it, many times wider than a normal crater, fell in."),
+    MAAR("Maar", "Magma met groundwater and it flashed to steam. The blast dug this crater and threw the low ring of tuff round it."),
+    LAVA_DOME("Lava dome", "Lava too sticky to flow piled up over its own vent."),
+    CINDER_CONE("Cinder cone", "A small side vent threw out ash and cinders, which piled up in a steep cone."),
+    TUYA("Tuya", "This volcano erupted under an ice sheet. The ice walled the lava in, so it has steep sides and a flat top."),
+    BLOWN_VOLCANO("Blown-out volcano", "One flank slid away and the summit blew out sideways after it, as Mount St Helens did in 1980."),
+    SHIELD_VOLCANO("Hotspot volcano", "A plume of hot rock deep in the mantle melts through the plate here. The plate drifts on, so older volcanoes lie in a line."),
+    ARC_VOLCANO("Arc volcano", "An ocean plate dives under this one. The water it carries down melts the rock above it, and that magma rises here."),
+    FJORD("Fjord", "A glacier dug this valley below sea level. When the ice melted, the sea came in."),
+    WATERFALL("Waterfall", "The river drops at a ledge. The falling water digs the pool below and slowly wears the ledge back upstream."),
+    FALL_LINE("Waterfall on a rock change", "The river leaves hard rock for softer rock here. The soft side wore down faster, so the river falls off the edge."),
+    DELTA("River delta", "The river slows where it meets the sea and drops its mud, building new land with branching channels."),
+    BRAIDED_RIVER("Braided river", "Floods bring more gravel than the river can carry, so it splits into shallow channels between bars."),
+    GORGE("Gorge", "The river falls steeply here and cuts down faster than its walls can wear back."),
+    CANYON("Canyon", "The river cut deep into high, dry land. Hard beds stand as cliffs, soft beds as slopes."),
+    WET_GORGE("Wooded gorge", "The river cut deep into high land. Plenty of rain keeps the steep walls green."),
+    RIVER("River", "Rain from the land upstream gathers here. The river has cut its own valley."),
+    MEANDER("Meandering river", "On flat land a river swings from side to side, wearing one bank and building up the other."),
+    RIVER_BANK("River bank", "Sand and mud the river left when it flooded."),
+    GLACIAL_LAKE("Glacial lake", "Water fills a valley that Ice Age glaciers scoured."),
+    BASIN_LAKE("Fault basin lake", "The crust was pulled apart here and a block sank. Water filled the low ground."),
+    LAKE("Lake", "Rivers filled a hollow in the land until it spilled over at its lowest edge."),
+    SHELF("Continental shelf", "This shallow sea floor is the flooded edge of the continent."),
+    DEEP_SEA("Deep sea floor", "Ocean crust: basalt that came up at a spreading ridge, then sank as it cooled."),
+    SCREE("Scree", "Frost split rock off the wall above and it piled up at the foot."),
+    HORN("Horn", "Glaciers ate into this mountain from several sides and left a sharp pyramid, like the Matterhorn."),
+    CIRQUE("Cirque", "A glacier began in this bowl, plucking rock from the steep wall behind it."),
+    GLACIAL_VALLEY("Glacial valley", "An Ice Age glacier filled this valley and ground it wide, with a flat floor and steep walls."),
+    ALLUVIAL_FAN("Alluvial fan", "A stream leaves the mountains here, slows down and drops its gravel in a fan."),
+    ASH_FALL("Ash field", "The wind carried ash here from an erupting volcano. It is too fresh for soil."),
+    IGNIMBRITE("Ignimbrite plain", "A supervolcano's glowing ash clouds rushed over this land, filled its valleys and set into tuff."),
+    FAULT_SCARP("Strike-slip fault", "Two plates slide past each other along this line. The step in the ground is the fault itself."),
+    TILTED_BLOCK("Tilted fault block", "The crust stretched until a huge block broke and tipped: a steep cliff on one side, a long slope on the other."),
+    HORST("Horst", "The crust was stretched and broke into blocks. This one stayed high while the ground beside it sank."),
+    GRABEN("Graben", "The crust was stretched and broke into blocks. This one sank between its neighbours and filled with sediment."),
+    BUTTE("Butte", "This stood in one piece with the plateau nearby. Erosion took the land between, and a hard cap saved this part."),
+    TABLELAND("Tableland", "Flat beds of hard and soft rock were lifted up. The hard beds make the cliffs, the soft ones the slopes between."),
+    DOME_CORE("Dome mountain core", "The crust bowed up into a dome and erosion stripped off the top beds, down to the old granite."),
+    HOGBACK("Hogback ridges", "Beds of rock were bent up round a dome. The hard ones stick out as ridges circling it."),
+    SEA_CLIFF("Sea cliff", "Waves cut into the foot of hard, high land until the rock above falls."),
+    BEACH("Beach", "Waves sort sand and shingle from the rivers and cliffs and spread it along the shore."),
+    FOLD_MOUNTAINS("Fold mountains", "Two plates pushed together and the rock between folded up. Rivers have been cutting valleys into it ever since."),
+    WORN_RANGE("Worn-down mountain belt", "Plates once collided here and raised mountains. Erosion has worn them low; the folded rock is their root."),
+    ARC_LAND("Volcanic arc", "Land built by volcanoes above a plate that dives under this one."),
+    CRATON("Ancient continental core", "Some of the oldest crust on the planet. Nothing has folded it for ages, and erosion has worn it down to its granite."),
+    OCEAN_LAND("Raised ocean crust", "Basalt made on the sea floor, now standing above the water."),
+    UPLAND("Sedimentary upland", "Sand, mud and lime laid down in low land or shallow sea, later lifted up."),
+    PLAIN("Sedimentary plain", "Rivers spread sand and mud from the mountains over this low land, layer on layer.");
+
+    public final String title, how;
+
+    Landform(String title, String how) {
+        this.title = title;
+        this.how = how;
+    }
+}

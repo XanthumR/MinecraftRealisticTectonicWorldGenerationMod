@@ -100,6 +100,12 @@ On a server, players can't open the planet map (it works in single-player only).
 finder to admins too, so players explore and prospect for themselves, use `/gamerule realtectonicsSurveyForAll false`
 (NeoForge) or `/gamerule realtectonics:survey_for_all false` (Fabric); operators can still use it.
 
+### Geologist's Hammer
+
+Point it at ground, water or a mountain up to 128 blocks away and use it: it tells you what the landform is, how it formed,
+its rock, and whether ore is likely below. Recipe: iron ingot and copper ingot side by side, two sticks under the copper.
+It gives no coordinates, so it works even where `/tectonic` is kept to operators.
+
 ### Settings
 
 | Setting | What it does | Suggested |
