@@ -1675,6 +1675,142 @@ public final class Terrain {
         return valleyGrid != null && valleyGrid.fine > 0;
     }
 
+    static final int FALL_NEAR = 12;           // blocks from a lip or its water still told as the waterfall
+    static final float HIGH_METRES = 800;      // a collision belt or basin above this is mountains or upland, below it worn down or a plain
+    static final float SHELF_METRES = -200;    // the shelf's edge
+    static final float BLOCK_SHOWS = 8;        // blocks a fault block or trough must stand out before it is told
+
+    /**
+     * What real block (x, z) is, for the geologist's hammer: the first that fits, small features before the land they
+     * stand on. Asks the same fields and tests the terrain was built from (surface(), column()), so it can't tell of
+     * something that isn't there; it only reads, so it needs no format flag.
+     */
+    public Landform landform(int realX, int realZ) {
+        Column c = relaxedColumn(realX, realZ);
+        double x = realX / (double) zoom, z = realZ / (double) zoom, u = warpU(x, z), v = warpV(x, z);
+        boolean wet = c.water != Column.NO_WATER, sea = wet && c.water < SEA_Y;
+        switch (c.cover) {
+            case SPRING, SINTER: return Landform.HOT_SPRING;
+            case TRAVERTINE: return Landform.TRAVERTINE;
+            case CHIMNEY, CHIMNEY_CAP: return Landform.FAIRY_CHIMNEY;
+            case CENOTE: return Landform.CENOTE;
+            case POND: return c.biome == Biome.OASIS ? Landform.OASIS : Landform.POND;
+            case SALT: return Landform.SALT_FLAT;
+            case MORAINE: return Landform.MORAINE;
+            default:
+        }
+        if (c.ice != Column.NO_WATER) return Landform.GLACIER;
+        if (c.biome == Biome.OASIS) return Landform.OASIS;
+        for (Atoll a : atollsNear(x, z)) if (hyp(wrapBlocks(x - a.x), z - a.z) < 1.15 * a.radius + REEF_HALF) return Landform.ATOLL;
+        Landform pit = c.lava != Column.NO_WATER ? Landform.LAVA_LAKE : volcanoPit(x, z, c.ground);
+        if (pit != null) return pit;
+        Landform water = waterForm(x, z, u, v, c, wet, sea);
+        if (water != null) return water;
+        if (wet) return bilinear(data.metres, u, v) > SHELF_METRES ? Landform.SHELF : Landform.DEEP_SEA;
+        if (c.cover == Cover.SCREE) return Landform.SCREE;
+        if (c.cover == Cover.ASH) return Landform.ASH_FALL;
+        if (c.cover == Cover.IGNIMBRITE) return Landform.IGNIMBRITE;
+        for (Horn horn : hornsByCell.get(cell((int) Math.floor(originX + 0.5 + x / (double) BLOCKS_PER_CELL), (int) Math.floor(originY + 0.5 + z / (double) BLOCKS_PER_CELL)))) {
+            double dx = wrapBlocks(x - horn.x), dz = z - horn.z, ca = Math.cos(horn.angle), sa = Math.sin(horn.angle);
+            if (landforms && Math.max(Math.abs(dx * ca + dz * sa), Math.abs(dz * ca - dx * sa)) < HORN_RADIUS && !(realCraters && hornOnCrater(horn))) return Landform.HORN;
+        }
+        Landform cone = flank(x, z);
+        if (cone != null) return cone;
+        return dryForm(x, z, u, v, c);
+    }
+
+    /** landform(): inside a volcano's crater, caldera or maar, or on its dome or a cinder cone. */
+    private Landform volcanoPit(double x, double z, int ground) {
+        Landform in = null;
+        for (Cone c : conesNear(x, z)) {
+            double d = hyp(wrapBlocks(x - c.x), z - c.z);
+            if (ground <= domeY(c, x, z)) return Landform.LAVA_DOME;
+            for (float[] k : c.cinders) if (hyp(wrapBlocks(x - k[0]), z - k[1]) < 0.8 * k[2]) return Landform.CINDER_CONE;
+            for (Maar m : c.maars) if (maarDistance(m, x, z) < 1.4 && maarRim(m) != BREACHED) return Landform.MAAR;
+            if (craterDistance(c, x, z, d) < c.craterRadius && !c.caldera && !drowned(c)) in = Landform.CRATER;
+            else if (in == null && c.collapsed && volcanoKinds && c.v.supervolcano()) in = d < c.v.superBlocks() ? Landform.SUPERVOLCANO : null;
+            else if (in == null && (c.collapsed || c.caldera) && d < Volcano.CALDERA_SHARE * c.radius) in = Landform.CALDERA;
+        }
+        return in;
+    }
+
+    /** landform(): on a volcano's own flank, the one whose summit is nearest for its size. */
+    private Landform flank(double x, double z) {
+        Cone on = null;
+        double best = 0.7; // of the footprint: further out the flank is just the land
+        for (Cone c : conesNear(x, z)) {
+            double d = hyp(wrapBlocks(x - c.x), z - c.z) / c.radius;
+            if (d < best && c.height > BLOCK_SHOWS && !(volcanoKinds && c.v.supervolcano())) { best = d; on = c; }
+        }
+        return on == null ? null : on.style == Volcano.TUYA ? Landform.TUYA : on.style >= Volcano.BLOWN && on.v.blown() ? Landform.BLOWN_VOLCANO
+                : on.v.hotspot() ? Landform.SHIELD_VOLCANO : Landform.ARC_VOLCANO;
+    }
+
+    /** landform(): fjords, deltas, waterfalls, rivers with their gorges and banks, and lakes; null on open sea and away from water. */
+    private Landform waterForm(double x, double z, double u, double v, Column c, boolean wet, boolean sea) {
+        float width = 1 + 0.3f * noise(x, z, 256, 10);
+        if (sea && troughFraction(nearestRiver(u, v, Hydrology.FJORD, fjordArea), width * (fjordRim != null ? FJORD_HALF : 1)) < 1) return Landform.FJORD;
+        DeltaSpot delta = lowlandRivers ? deltaAt(x, z, u, v) : null;
+        if (delta != null && delta.plain && c.ground <= SEA_Y + 2) return Landform.DELTA;
+        if (wet && !sea && cubic(lakes, u, v) > SHORE_FULL)
+            return data.ice[cell((int) Math.round(u), (int) Math.round(v))] == Hydrology.GLACIATED ? Landform.GLACIAL_LAKE
+                    : cubic(data.backArc, u, v) > 0.1f ? Landform.BASIN_LAKE : Landform.LAKE;
+        River river = riverAt(x, z, u, v);
+        if (river == NO_RIVER || sea && river.edge > 0) return wet && !sea ? Landform.LAKE : null;
+        float drop = river.top - river.bottom;
+        if (landforms && river.edge < FALL_NEAR && falls(river, drop)) {
+            float ledge = fallLedge(river, x, z, 8 + 2 * river.half);
+            int tiers = tieredFalls ? tiers(river.cell, drop) : 1;
+            for (int i = 0; i < tiers; i++)
+                if (Math.abs(river.t - tierLedge(ledge, i, tiers)) * blocksPerCell < FALL_NEAR) return rockFalls && rockStep(river.cell) >= ROCK_LIP ? Landform.FALL_LINE : Landform.WATERFALL;
+        }
+        boolean gorge = landforms && drop >= GORGE_MIN, canyon = landforms && !gorge && river.incision > 3, wetGorge = canyon && wetGorges && data.precipitation[river.cell] >= CANYON_RAIN;
+        if (wet && !gorge && landforms && river.widened(BRAID_WIDTH).edge <= 0 && c.cover == Cover.GRAVEL) return Landform.BRAIDED_RIVER;
+        float bank = gorge ? 4 + 1.2f * river.half : wetGorge ? WET_GORGE_BANK + river.half + river.incision : canyon ? 12 + 2 * river.half + 1.5f * river.incision : BANK_WIDTH;
+        if (river.edge < bank && gorge) return Landform.GORGE;
+        if (river.edge < bank && canyon) return wetGorge ? Landform.WET_GORGE : Landform.CANYON;
+        if (wet) return river.edge > 0 ? Landform.LAKE : lowland(u, v) > 0.5f ? Landform.MEANDER : Landform.RIVER;
+        return river.edge < bank && c.cover == Cover.BANK ? Landform.RIVER_BANK : null;
+    }
+
+    /** landform(): dry land away from water and volcanoes: what ice, faults and layered rock made of it, else its rock province. */
+    private Landform dryForm(double x, double z, double u, double v, Column c) {
+        float[] keep = new float[3];
+        float natural = surface(x, z, u, v, keep), smooth = keep[0];
+        River valley = landforms ? nearestRiver(u, v, Hydrology.GLACIATED, Hydrology.GLACIER_AREA) : NO_RIVER;
+        if (valley != NO_RIVER) {
+            float width = 1 + 0.3f * noise(x, z, 256, 10), t = troughFraction(valley, width), deep = natural - valley.y;
+            if (glacierFlow) t /= Math.min(TROUGH_MAX, Math.max(1, TROUGH_SLOPE * (deep - 1) / (troughWidth(valley) * width)));
+            if (t < 0.9f && valley.t > 0.78f && valley.t < 0.98f && glacialEnd[valley.cell] && c.cover == Cover.GRAVEL) return Landform.MORAINE;
+            if (valley.t == 0 && glacialHead[valley.cell] && t < CIRQUE_WIDTH && deep > BLOCK_SHOWS) return Landform.CIRQUE;
+            if (t < 1 && deep > BLOCK_SHOWS) return Landform.GLACIAL_VALLEY;
+        }
+        if (landforms) for (Fan fan : deltasByCellFans.get(cell((int) Math.round(u), (int) Math.round(v)))) {
+            double pu = wrapCells(u - fan.u) * blocksPerCell, pv = (v - fan.v) * blocksPerCell;
+            if (hyp(pu, pv) < fan.radius && c.cover == Cover.GRAVEL && Math.abs(Math.atan2(pu * fan.dirV - pv * fan.dirU, pu * fan.dirU + pv * fan.dirV)) <= FAN_SPREAD) return Landform.ALLUVIAL_FAN;
+        }
+        if (c.biome == Biome.STONY_SHORE) return Landform.SEA_CLIFF;
+        if (c.biome == Biome.BEACH || c.biome == Biome.SNOWY_BEACH) return Landform.BEACH;
+        if (faults && Math.abs(faultScarp(x, z, u, v, natural)) >= 2) return Landform.FAULT_SCARP;
+        if (tiltBlocks && tiltBlock(x, z, u, v, natural) > BLOCK_SHOWS) return Landform.TILTED_BLOCK;
+        float stretch = cubic(data.backArc, u, v);
+        if (grabens && stretch >= 0.02f) {
+            float[] b = faultBlock(x, z, u, v, stretch);
+            if (b[0] > BLOCK_SHOWS) return b[1] > 0.3f ? Landform.HORST : Landform.GRABEN;
+        }
+        for (Dome d : domes ? data.domes : List.<Dome>of()) if (d.lift(u + 0.5, v + 0.5, w) > 0.05f) return c.rock == Rock.CRATON ? Landform.DOME_CORE : Landform.HOGBACK;
+        if (buttes && butteShare(x, z, u, v, smooth, new float[1]) > 0.5f) return Landform.BUTTE;
+        if (tablelands && cubic(sediment, u, v) * smoothstep((smooth - SEA_Y - TABLE_LOW) / (TABLE_HIGH - TABLE_LOW)) > 0.5f) return Landform.TABLELAND;
+        boolean high = bilinear(data.metres, u, v) > HIGH_METRES;
+        return switch (c.rock) {
+            case OROGEN -> high ? Landform.FOLD_MOUNTAINS : Landform.WORN_RANGE;
+            case ARC -> Landform.ARC_LAND;
+            case CRATON -> Landform.CRATON;
+            case OCEANIC -> Landform.OCEAN_LAND;
+            case BASIN, MIXED -> high ? Landform.UPLAND : Landform.PLAIN;
+        };
+    }
+
     /** The column with the valleys' fine regions left out (format 131), for looks at spots all over the planet. */
     public Column coarseColumn(int x, int z) {
         Valleys.COARSE_ONLY.set(true);

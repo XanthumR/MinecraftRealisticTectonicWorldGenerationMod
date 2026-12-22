@@ -100,6 +100,21 @@ public final class Survey {
         return out;
     }
 
+    static final int UNDERGROUND = 16; // blocks under the surface from which a spot is told as lying below its landform
+
+    /** The geologist's hammer: what the ground at block (x, y, z) is and how it formed: a title, then lines of text. */
+    public static List<String> explain(Terrain t, int x, int y, int z) {
+        Terrain.Column c = t.relaxedColumn(x, z);
+        Landform f = t.landform(x, z);
+        List<String> out = new ArrayList<>();
+        out.add((y < c.ground() - UNDERGROUND ? "Deep under: " : "") + f.title);
+        out.add(f.how);
+        out.add("Rock: " + (c.volcanic() ? "fresh lava and ash" : describe(c.rock())) + ".");
+        Deposits.Kind ore = t.depositAt(x, z);
+        if (ore != null) out.add("Ore likely below: " + ore.what + ".");
+        return out;
+    }
+
     static String describe(Rock r) {
         return switch (r) {
             case OCEANIC -> "ocean crust, basalt made at a spreading ridge";

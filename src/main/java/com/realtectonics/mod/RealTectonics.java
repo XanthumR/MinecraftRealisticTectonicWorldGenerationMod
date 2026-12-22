@@ -60,6 +60,9 @@ public final class RealTectonics implements ModInitializer {
         java.util.Objects.requireNonNull(Eruptions.RULE); // the gamerules register as their classes load, before any world does
         java.util.Objects.requireNonNull(TectonicCommand.SURVEY_FOR_ALL);
         net.minecraft.core.Registry.register(BuiltInRegistries.PARTICLE_TYPE, Identifier.fromNamespaceAndPath(MODID, "ash_cloud"), ASH_CLOUD);
+        var hammerKey = net.minecraft.resources.ResourceKey.create(Registries.ITEM, Identifier.fromNamespaceAndPath(MODID, "geologist_hammer"));
+        var hammer = Registry.register(BuiltInRegistries.ITEM, hammerKey, new GeologistHammer(new net.minecraft.world.item.Item.Properties().setId(hammerKey).stacksTo(1)));
+        net.fabricmc.fabric.api.creativetab.v1.CreativeModeTabEvents.modifyOutputEvent(net.minecraft.world.item.CreativeModeTabs.TOOLS_AND_UTILITIES).register(tab -> tab.accept(hammer));
         ServerTickEvents.END_SERVER_TICK.register(Eruptions::tick);
         TectonicCommand.register();
         ServerLifecycleEvents.SERVER_STARTING.register(RealTectonics::onServerAboutToStart); // before the levels load
