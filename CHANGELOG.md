@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **Ores setting**: a new "Ores" button on the planet screen. Deposits (the default, as before): ore lies where the
+  geology put it and is scarce elsewhere. Everywhere: vanilla's ores stay as common as usual everywhere, with the deposits
+  on top (about 2.5x the ore). On a dedicated server: `"scarce_ores": false` in `config/realtectonics-planet.json`.
+
 ## 0.1.7 (2026-12-18)
 
 - **Ember's Atlas**: works alongside it. Its world map is on M, so with it installed the planet map opens with N

@@ -84,7 +84,8 @@ public final class TectonicChunkGenerator extends ChunkGenerator {
             Codec.floatRange(4, 64).optionalFieldOf("cliff_height", PlanetSettings.CLIFF_HEIGHT).forGetter(PlanetSettings::cliffHeight),
             Codec.intRange(0, PlanetSettings.START_NAMES.length - 1).optionalFieldOf("start", 0).forGetter(PlanetSettings::start), // older Earth worlds keep spawn where the seed put it
             Codec.floatRange(-10, 10).optionalFieldOf("warmer", 0f).forGetter(PlanetSettings::warmer), // older worlds keep the plain simulated climate
-            Codec.floatRange(0.5f, 2).optionalFieldOf("rain", 1f).forGetter(PlanetSettings::rain)
+            Codec.floatRange(0.5f, 2).optionalFieldOf("rain", 1f).forGetter(PlanetSettings::rain),
+            Codec.BOOL.optionalFieldOf("scarce_ores", true).forGetter(PlanetSettings::scarceOres) // older worlds keep format 92's thinning
     ).apply(i, PlanetSettings::new));
 
     public static final MapCodec<TectonicChunkGenerator> CODEC = RecordCodecBuilder.mapCodec(i -> i.group(
@@ -1041,7 +1042,7 @@ public final class TectonicChunkGenerator extends ChunkGenerator {
     public void applyBiomeDecoration(WorldGenLevel level, ChunkAccess chunk, StructureManager structures) {
         super.applyBiomeDecoration(level, chunk, structures);
         Terrain terrain = RealTectonics.terrain();
-        if (terrain.deposits) thinOres(chunk, terrain);
+        if (terrain.deposits && RealTectonics.settings().scarceOres()) thinOres(chunk, terrain);
         BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos(), below = new BlockPos.MutableBlockPos();
         int x0 = chunk.getPos().getMinBlockX(), z0 = chunk.getPos().getMinBlockZ();
         // Vanilla's river and ocean biomes lay round gravel disks on the bed; in shallow braided rivers they read as gray
