@@ -124,7 +124,10 @@ come from `markLakes`.
   samples there but only 10-16% of the speed), `relaxhash.jsh`
   (terrain area time and an output hash that must not change in pure speed work). Minecraft runs each chunk's steps on one
   worldgen mailbox, one at a time: anything done inline there (features, carvers, our cave sealing) holds every chunk up,
-  so `fillFromNoise` hands its work to its own plain-thread pool (`FILL`), as vanilla's does (+16-36%). Profile with `jcmd <pid> JFR.start` or the
+  so `fillFromNoise` hands its work to its own plain-thread pool (`FILL`), as vanilla's does (+16-36%), and only once the chunk's rockfall
+  tiles are done (`Terrain.tilesReady`: every fill thread used to wait on one tile). The carvers are kept out of protected ground by a carving
+  mask (`uncarved`) and reuse the fill's columns (`FILLED`). Most of what is left on the mailbox is vanilla's own features (ores, glow lichen,
+  geodes). Measure with G1 and Distant Horizons off: ZGC and DH make runs differ by 10% and more. Profile with `jcmd <pid> JFR.start` or the
   `jdk.jfr.Recording` API inside jshell (the jshell JVM is killed, so -XX:StartFlightRecording never dumps).
 - Compile: `./gradlew compileJava -q`. Tests: `./gradlew test -q`. Jar: `./gradlew build -q`.
 - **The `Terrain` constructor too** (8,008 bytes at format 98: every loop in it ran interpreted, world load 4.4 s; cones moved

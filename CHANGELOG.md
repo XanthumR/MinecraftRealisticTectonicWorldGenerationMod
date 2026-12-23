@@ -6,6 +6,7 @@
   mountains. It lies there in patches that widen with depth, about as common as in vanilla (new worlds only).
 - **No thin rock fins between rivers**: where two rivers run close together before they meet, the strip of land between them
   is a low rounded spur falling to the junction instead of a tall, thin wall of rock (new worlds only).
+- **Faster world generation**: about 10% more chunks a second; the terrain is the same, in worlds you already have too.
 
 ## 0.1.7 (2026-12-22)
 
