@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **Rarer sculk and ancient cities**: the deep dark no longer fills the whole deepslate layer under high inland country and
+  mountains. It lies there in patches that widen with depth, about as common as in vanilla (new worlds only).
+- **No thin rock fins between rivers**: where two rivers run close together before they meet, the strip of land between them
+  is a low rounded spur falling to the junction instead of a tall, thin wall of rock (new worlds only).
+
 ## 0.1.7 (2026-12-22)
 
 - **Smoother sandbars**: the sandy barrier islands off soft coasts now slope up out of the sea like the mainland's beaches,
