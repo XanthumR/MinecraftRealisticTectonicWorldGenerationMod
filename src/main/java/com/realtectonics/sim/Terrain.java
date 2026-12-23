@@ -94,6 +94,9 @@ public final class Terrain {
     static final float RIPARIAN_MM = 700, RIPARIAN_FLOW = 2000, RIPARIAN_REACH = 48; // format 38: rain-equivalent a big river's groundwater gives its banks; flow that counts as big; blocks its green strip reaches
     static final float FROZEN_MOST = 0.5f; // format 45: cos(60°), the shift that makes a 0 °C test mean frozen two-thirds of the year
     static final float BASE_GRADE = 0.1f;  // format 46: blocks the lowest allowed ground rises per block away from a river's bank
+    static final float SPUR_ROUND = 140;   // format 150: blocks between two rivers' banks at which the rounded ridge between them stands as tall as it is wide
+    static final float SPUR_FULL = 64, SPUR_REACH = 96; // blocks between the banks up to which a ridge is worn so, fading out by SPUR_REACH
+    static final float SPUR_OPPOSITE = 0.2f; // minus the cosine between the ways to the two rivers above which they lie either side; worn in full 0.4 past it
     static final float BASE_FULL = 16, BASE_FADE = 32; // format 61: blocks from the bank the base level holds fully, then fades out over
     static final float CRATER_HEAT = 2.5f;            // format 38: craters' radii from an active vent within which its heat keeps ice off
     static final float CHERRY_PATCH = 0.45f, BADLANDS_METRES = 500; // cherry groves are rare; deserts this high are badlands
@@ -412,6 +415,8 @@ public final class Terrain {
     private final boolean poolRims;       // a bank inside the last plunge pool past the river's own lip joins the pool, not the rim: format 145
     private final boolean riverValleys;   // the land beside a river held at its real water after troughs and falls, a 2-block rim, no lift above a lip: no levee walls: format 146
     private final boolean softBars;       // barrier islands slope up out of the sea and dive under at their ends: format 148
+    private final boolean rareDeepDark;   // the deep dark in patches widening with depth, as common as vanilla's: format 149
+    private final boolean wornSpurs;      // a thin ridge between two rivers worn down to a rounded spur: format 150
     private final boolean outletBanks;    // a lake's shore ring leaves the banks of a river running out below it: format 147
     private final boolean ruggedRock;     // hard rock (collision belts, arcs) keeps steep ridges however low it stands: format 122
     private final boolean jaggedCrests;   // high crests broken into many summits and cols: format 123
@@ -624,6 +629,8 @@ public final class Terrain {
         riverValleys = data.format >= 146;
         outletBanks = data.format >= 147;
         softBars = data.format >= 148;
+        rareDeepDark = data.format >= 149;
+        wornSpurs = data.format >= 150;
         ruggedRock = data.format >= 122;
         jaggedCrests = data.format >= 123;
         bareCrests = data.format >= 124;
@@ -2506,6 +2513,12 @@ public final class Terrain {
                     : organic ? bedDepth(x, z, river.edge + river.half, river.half) : (int) Math.min(5, river.half / 4)));
         else if (openMouths && !inFjord && river.edge < BANK_WIDTH && ground == SEA_Y - 1) ground = SEA_Y - 2;
 
+        if (wornSpurs && water == Column.NO_WATER && !inFjord && river.edge > 0 && river.edge < SPUR_REACH / 2 && surface >= SEA_Y - 1 && ground > SEA_Y) {
+            int worn = spur(x, z, u, v, river, ground, surface);
+            if (worn < ground - 2 && cover == Cover.CLIFF) cover = Cover.NONE; // soil on the rounded slope
+            ground = worn;
+        }
+
         // Deltas: the river drops its sediment as a low fan of marsh pushed out into the sea, crossed by channels.
         boolean marsh = false;
         DeltaSpot delta = lowlandRivers && !inFjord ? deltaAt(x, z, u, v) : null;
@@ -2843,6 +2856,30 @@ public final class Terrain {
     private static int heldBank(int ground, float surface, float edge) {
         float floor = surface + 1 + BASE_GRADE * edge;
         return floor <= ground ? ground : Math.round(ground + (floor - ground) * (1 - smoothstep((edge - BASE_FULL) / BASE_FADE)));
+    }
+
+    /**
+     * Format 150: the ridge between two rivers that nearly touch. Each river cut its own valley and the strip left between
+     * them stood as a rock fin 26 blocks tall and a few wide (a player's screenshot, x -8292 z -197). Slopes fed by a
+     * stream at each foot wear to a parabola whose height goes with the square of its width (hillslope creep), so a thin
+     * one is a low rounded spur falling to a point where the rivers meet, and a wide one stands as it was.
+     */
+    private int spur(double x, double z, double u, double v, River river, int ground, float surface) {
+        float low = lowland(u, v);
+        double ru = u + wander(x, z, low, 11, 16, 70, 71, 76), rv = v + wander(x, z, low, 12, 17, 72, 73, 77);
+        double[] to = new double[4]; // 0-1 the way to the first river, 2-3 to the one just found
+        nearestRiver(ru, rv, (byte) 0, WILD_CREEK_AREA, to);
+        to[0] = to[2];
+        to[1] = to[3];
+        River far = nearestRiver(ru, rv, (byte) 0, WILD_CREEK_AREA, to).widened(1 + 0.5f * low);
+        if (far != NO_RIVER && (data.ice[far.cell] != 0 || seasons && seasonalFloods(far)) && far.top - far.bottom < GORGE_MIN) far = far.widened(BRAID_WIDTH); // as column() draws it
+        float near = river.edge, other = Math.max(0, far.edge), wide = near + other;
+        if (far == NO_RIVER || wide >= SPUR_REACH) return ground;
+        float worn = (surface * other + Math.max(far.y, SEA_Y - 1) * near) / wide + 4 * near * other / SPUR_ROUND;
+        if (worn >= ground) return ground;
+        float share = (1 - smoothstep((wide - SPUR_FULL) / (SPUR_REACH - SPUR_FULL))) * smoothstep((float) (-(to[0] * to[2] + to[1] * to[3]) - SPUR_OPPOSITE) / 0.4f)
+                * (1 - smoothstep(cubic(lakes, u, v) / 0.02f)); // not a lake's rim: it holds the water in
+        return Math.min(ground, heldBank(Math.round(ground + (worn - ground) * share), surface, near)); // never under the nearer river's water
     }
 
     private float fallChance(int c) {
@@ -3557,6 +3594,10 @@ public final class Terrain {
         return wave > 0 ? (float) Math.sqrt(wave) : -(float) Math.pow(-wave, 1.5); // sharp ribs, rounded gully floors
     }
 
+    static final int DEEP_DARK_Y = -16;            // the deep dark lies below this, under high old crust
+    static final float DEEP_DARK_SHARE = 0.08f;    // of that crust holding it at its top (format 149)
+    static final float DEEP_DARK_WIDENS = 0.0075f; // and this much more of it each block down
+
     /**
      * 0..1 at real block (x, z), coherent over several hundred blocks with ragged edges: which of a climate's biomes
      * grows here, so one climate zone holds stands of different woods and grasslands, as real ones do.
@@ -3565,6 +3606,16 @@ public final class Terrain {
         double x = realX / (double) zoom, z = realZ / (double) zoom;
         float n = fine(x, z, 1024, 64) + 0.35f * fine(x, z, 256, 65); // bell-shaped: tanh spreads it so each option gets an even share
         return Math.min(0.999f, 0.5f + 0.5f * (float) Math.tanh(2.5 * n));
+    }
+
+    /**
+     * The highest y of the deep dark under old high rock at real block (x, z). From format 149 only the patches that reach up
+     * this far, widening with depth: about 2% of the land at y -16, 5% where the ancient cities stand (-27), 12% at -52,
+     * as in vanilla. Before, all such rock held it: 26-41% of the land.
+     */
+    public int deepDarkTop(int realX, int realZ) {
+        if (!rareDeepDark) return DEEP_DARK_Y;
+        return DEEP_DARK_Y - (int) (Math.max(0, variety(realX, realZ - 8192) - DEEP_DARK_SHARE) / DEEP_DARK_WIDENS); // read far off, so it doesn't follow the woods above
     }
 
     /** Patchiness for snow and rock, -1..1, at real block (x, z): coherent over a few dozen blocks. */
@@ -3612,18 +3663,23 @@ public final class Terrain {
         return lowlandRivers ? Math.clamp(1 - (cubic(groundY, u, v) - SEA_Y) / LOWLAND_BLOCKS, 0, 1) : 0;
     }
 
+    /** Cells a wild river wanders off its course at (x, z), along one axis (its noise salts): meanders, then its twists. */
+    private double wander(double x, double z, float low, int m1, int m2, int t1, int t2, int t3) {
+        double bend = low > 0 ? low * MEANDER / zoom * (fine(x, z, 128, m1) + 0.5 * fine(x, z, 64, m2)) : 0;
+        return bend + WIGGLE * (0.5 + 0.5 * low) / blocksPerCell * (fine(x, z, 64, t1) + 0.5 * fine(x, z, 32, t2) + 0.25 * fine(x, z, 16, t3));
+    }
+
     /** The river channel the game carves near (x, z): lowland rivers swing in meanders and spread wider. */
     private River riverAt(double x, double z, double u, double v) {
         float low = lowland(u, v); // the query point wanders instead of the channel; meanders are sized in real blocks
-        double mu = low > 0 ? low * MEANDER / zoom * (fine(x, z, 128, 11) + 0.5 * fine(x, z, 64, 16)) : 0;
-        double mv = low > 0 ? low * MEANDER / zoom * (fine(x, z, 128, 12) + 0.5 * fine(x, z, 64, 17)) : 0;
-        if (!wildRivers) return nearestRiver(u + mu, v + mv, (byte) 0, organic ? CREEK_AREA : Hydrology.RIVER_AREA).widened(1 + 0.5f * low);
+        if (!wildRivers) {
+            double mu = low > 0 ? low * MEANDER / zoom * (fine(x, z, 128, 11) + 0.5 * fine(x, z, 64, 16)) : 0;
+            double mv = low > 0 ? low * MEANDER / zoom * (fine(x, z, 128, 12) + 0.5 * fine(x, z, 64, 17)) : 0;
+            return nearestRiver(u + mu, v + mv, (byte) 0, organic ? CREEK_AREA : Hydrology.RIVER_AREA).widened(1 + 0.5f * low);
+        }
         // Wild rivers twist every few dozen blocks as well, pinch and swell along their length, have ragged banks,
         // and gather far more small creeks.
-        double twist = WIGGLE * (0.5 + 0.5 * low) / blocksPerCell;
-        mu += twist * (fine(x, z, 64, 70) + 0.5 * fine(x, z, 32, 71) + 0.25 * fine(x, z, 16, 76));
-        mv += twist * (fine(x, z, 64, 72) + 0.5 * fine(x, z, 32, 73) + 0.25 * fine(x, z, 16, 77));
-        River r = nearestRiver(u + mu, v + mv, (byte) 0, WILD_CREEK_AREA);
+        River r = nearestRiver(u + wander(x, z, low, 11, 16, 70, 71, 76), v + wander(x, z, low, 12, 17, 72, 73, 77), (byte) 0, WILD_CREEK_AREA);
         if (r == NO_RIVER) return r;
         r = r.widened((1 + 0.5f * low) * (1 + PINCH * fine(x, z, 64, 74)));
         float ragged = RAGGED * fine(x, z, 8, 75);
@@ -3757,6 +3813,11 @@ public final class Terrain {
 
     /** Segments run from each cell with at least this ice and flow to its receiver; the nearest edge wins. */
     private River nearestRiver(double u, double v, byte minIce, float minFlow) {
+        return nearestRiver(u, v, minIce, minFlow, null);
+    }
+
+    /** With `to`, its 2-3 become the way to the river found (a unit vector), and only one lying opposite to the way in 0-1 counts (0, 0: any). */
+    private River nearestRiver(double u, double v, byte minIce, float minFlow, double[] to) {
         int iu = (int) Math.round(u), iv = (int) Math.round(v), n = minIce == Hydrology.FJORD || glacierFlow && minIce == Hydrology.GLACIATED ? 3 : 2; // fjord mouths and wide troughs reach further
         if (minIce > 0 && minFlow == Hydrology.GLACIER_AREA && iceNear[cell(iu, iv)] < minIce) return NO_RIVER; // no trough within reach: the search finds none
         River best = NO_RIVER;
@@ -3783,6 +3844,7 @@ public final class Terrain {
                     float lake = cubic(lakes, u, v);
                     if (lake > 0.5f || lake < lakes[r]) t = 1;
                 }
+                double nu = au + t * su - u, nv = cy + t * sv - v; // the way to the reach's nearest point
                 float dist = (float) hyp(u - au - t * su, v - cy - t * sv) * blocksPerCell; // real blocks: rivers keep their width
                 float half = riverWidth * Math.min(40, organic ? 0.5f + 0.13f * (float) Math.sqrt(data.flow[c]) : 2 + 0.12f * (float) Math.sqrt(data.flow[c]));
                 if (organic && t <= 1 && dist - BULGE * blocksPerCell - half < best.edge) {
@@ -3798,13 +3860,19 @@ public final class Terrain {
                         double eu = qu - prevU, ev = qv - prevV, len2 = eu * eu + ev * ev;
                         double f = len2 == 0 ? 0 : Math.clamp(((u - prevU) * eu + (v - prevV) * ev) / len2, 0, 1);
                         double dd = hyp(u - prevU - f * eu, v - prevV - f * ev);
-                        if (dd < bestD) { bestD = dd; t = (k - 1 + f) / SPLINE_STEPS; }
+                        if (dd < bestD) { bestD = dd; t = (k - 1 + f) / SPLINE_STEPS; nu = prevU + f * eu - u; nv = prevV + f * ev - v; }
                         prevU = qu;
                         prevV = qv;
                     }
                     dist = (float) bestD * blocksPerCell;
                 }
                 if (dist - half < best.edge) {
+                    if (to != null) {
+                        double len = Math.max(1e-9, hyp(nu, nv));
+                        if ((to[0] != 0 || to[1] != 0) && (nu * to[0] + nv * to[1]) / len > -SPUR_OPPOSITE) continue;
+                        to[2] = nu / len;
+                        to[3] = nv / len;
+                    }
                     float[] lv = minIce == 0 ? riverLevel : groundY; // glacial troughs follow the ground, rivers their own level
                     float top = lv[c], bottom = Math.max(lv[r], SEA_Y - 1), along = (float) Math.min(t, 1);
                     float cut = (groundY[c] - lv[c]) + along * ((groundY[r] - lv[r]) - (groundY[c] - lv[c]));

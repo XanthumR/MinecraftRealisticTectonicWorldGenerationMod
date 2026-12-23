@@ -49,17 +49,16 @@ public final class TectonicBiomeSource extends BiomeSource {
      * Last column per slot: its surface biome, and from format 60 its ground and rock, looked up the first time a
      * cell low enough to be underground is asked for. Chunks ask once per 4x4x4 cell.
      */
-    private record ColumnCache(long[] keys, Holder<?>[] values, Biome[] sim, int[] ground, Rock[] rock, boolean[] volcanic) {}
+    private record ColumnCache(long[] keys, Holder<?>[] values, Biome[] sim, int[] ground, Rock[] rock, boolean[] volcanic, int[] dark) {}
 
     private final ThreadLocal<ColumnCache> cache = ThreadLocal.withInitial(() -> {
         long[] keys = new long[16];
         Arrays.fill(keys, Long.MIN_VALUE);
-        return new ColumnCache(keys, new Holder<?>[16], new Biome[16], new int[16], new Rock[16], new boolean[16]);
+        return new ColumnCache(keys, new Holder<?>[16], new Biome[16], new int[16], new Rock[16], new boolean[16], new int[16]);
     });
 
     static final int UNDER_DEPTH = 24;  // blocks below the ground that a cave biome begins (format 60)
     static final int UNDER_TOP = 48;    // and no higher than this, so mountains' insides near the top keep the surface's
-    static final int DEEP_DARK_Y = -16; // the deep dark lies below this, under high old crust
     static final int DEEP_DARK_LAND = 40; // blocks above the sea the ground over the deep dark stands at least
     private static final int UNKNOWN = Integer.MIN_VALUE;
     private final Holder<net.minecraft.world.level.biome.Biome> dripstone, lush, deepDark;
@@ -263,20 +262,21 @@ public final class TectonicBiomeSource extends BiomeSource {
             c.ground[slot] = col.ground();
             c.rock[slot] = col.rock();
             c.volcanic[slot] = col.volcanic();
+            c.dark[slot] = terrain.deepDarkTop(bx, bz);
         }
         if (c.ground[slot] - by < UNDER_DEPTH) return (Holder<net.minecraft.world.level.biome.Biome>) c.values[slot];
         // format 99: hot sulphurous water rises through volcanic arcs (fumaroles, acid-cut caves) and under any volcano
         if ((c.volcanic[slot] || c.rock[slot] == Rock.ARC) && sulfur != null && terrain.newBiomes) return sulfur;
-        return underground(by, c.ground[slot], c.rock[slot], c.sim[slot], (Holder<net.minecraft.world.level.biome.Biome>) c.values[slot]);
+        return underground(by, c.ground[slot], c.dark[slot], c.rock[slot], c.sim[slot], (Holder<net.minecraft.world.level.biome.Biome>) c.values[slot]);
     }
 
     /**
-     * From format 60 caves take their biome from the rock and climate above: the deep dark far down under high old crust
-     * (shields and folded belts), dripstone in limestone (sedimentary basins: karst), lush caves under wet climates, where
+     * From format 60 caves take their biome from the rock and climate above: the deep dark far down in patches under high old
+     * crust (shields and folded belts; Terrain.deepDarkTop), dripstone in limestone (sedimentary basins: karst), lush caves under wet climates, where
      * rain and roots reach down. Elsewhere a cave keeps the surface's biome, as before.
      */
-    private Holder<net.minecraft.world.level.biome.Biome> underground(int y, int ground, Rock rock, Biome above, Holder<net.minecraft.world.level.biome.Biome> surface) {
-        if (y <= DEEP_DARK_Y && ground >= com.realtectonics.sim.Terrain.SEA_Y + DEEP_DARK_LAND && (rock == Rock.CRATON || rock == Rock.OROGEN)) return deepDark;
+    private Holder<net.minecraft.world.level.biome.Biome> underground(int y, int ground, int dark, Rock rock, Biome above, Holder<net.minecraft.world.level.biome.Biome> surface) {
+        if (y <= dark && ground >= com.realtectonics.sim.Terrain.SEA_Y + DEEP_DARK_LAND && (rock == Rock.CRATON || rock == Rock.OROGEN)) return deepDark;
         if (rock == Rock.BASIN) return dripstone;
         return switch (above) {
             case RAINFOREST, TROPICAL_SEASONAL_FOREST, SWAMP, MANGROVE, TEMPERATE_RAINFOREST -> lush;
