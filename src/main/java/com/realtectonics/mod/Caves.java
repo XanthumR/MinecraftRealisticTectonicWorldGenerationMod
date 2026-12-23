@@ -62,6 +62,8 @@ final class Caves {
     final class Field {
         final int y0, ny;
         final float[] cheesy, entrance, tunnels, pillar, noodles;
+        private final double[][] layers; // the five at one column's x z, per lattice level: a block then only blends two levels
+        private int column = -1;
 
         Field(int x0, int z0, int y0, int y1) {
             this.y0 = y0;
@@ -73,6 +75,7 @@ final class Caves {
             pillar = new float[n];
             noodles = new float[n];
             Probe p = new Probe();
+            layers = new double[5][ny];
             for (int cy = 0; cy < ny; cy++)
                 for (int cz = 0; cz < CORNERS; cz++)
                     for (int cx = 0; cx < CORNERS; cx++) {
@@ -80,37 +83,47 @@ final class Caves {
                         p.x = x0 + cx * CELL_XZ;
                         p.y = y0 + cy * CELL_Y;
                         p.z = z0 + cz * CELL_XZ;
+                        entrance[i] = (float) entrances.compute(p);
+                        noodles[i] = (float) noodle.compute(p);
+                        if (p.y > y1 - (int) (SURFACE_BAND / DENSITY_PER_BLOCK) + CELL_Y) continue; // so near the surface only those two are asked
                         double l = layer.getValue(p.x, p.y * 8.0, p.z);
                         cheesy[i] = (float) (4 * l * l + Mth.clamp(0.27 + cheese.getValue(p.x, p.y * 0.6666666666666666, p.z), -1, 1));
-                        entrance[i] = (float) entrances.compute(p);
                         tunnels[i] = (float) (spaghetti2d.compute(p) + roughness.compute(p));
                         double pl = pillars.compute(p);
                         pillar[i] = (float) (pl >= 0.03 ? pl : -1e6);
-                        noodles[i] = (float) noodle.compute(p);
                     }
         }
 
         /** Whether block (lx, y, lz) of the chunk, depth blocks below the ground, is cave; pillars: leave vanilla's stone pillars standing. */
         boolean air(int lx, int y, int lz, int depth, boolean pillars) {
-            int cx = lx / CELL_XZ, cz = lz / CELL_XZ, cy = Math.floorDiv(y - y0, CELL_Y);
-            double fx = (lx % CELL_XZ) / (double) CELL_XZ, fz = (lz % CELL_XZ) / (double) CELL_XZ, fy = (y - y0 - cy * CELL_Y) / (double) CELL_Y;
-            int i = cx + CORNERS * (cz + CORNERS * cy);
+            if (column != lx + 16 * lz) column(lx, lz);
+            int cy = Math.floorDiv(y - y0, CELL_Y);
+            double fy = (y - y0 - cy * CELL_Y) / (double) CELL_Y;
             double sloped = depth * DENSITY_PER_BLOCK, d;
-            if (sloped < SURFACE_BAND) d = Math.min(sloped, 5 * lerp(entrance, i, fx, fy, fz)); // near the surface only the entrances
+            if (sloped < SURFACE_BAND) d = Math.min(sloped, 5 * lerp(1, cy, fy)); // near the surface only the entrances
             else {
-                double caves = Math.min(lerp(cheesy, i, fx, fy, fz) + Mth.clamp(1.5 - 0.64 * sloped, 0, 0.5), lerp(entrance, i, fx, fy, fz));
-                d = Math.min(caves, lerp(tunnels, i, fx, fy, fz));
-                if (pillars) d = Math.max(d, lerp(pillar, i, fx, fy, fz));
+                double caves = Math.min(lerp(0, cy, fy) + Mth.clamp(1.5 - 0.64 * sloped, 0, 0.5), lerp(1, cy, fy));
+                d = Math.min(caves, lerp(2, cy, fy));
+                if (pillars) d = Math.max(d, lerp(3, cy, fy));
             }
-            return Math.min(d, lerp(noodles, i, fx, fy, fz)) < 0;
+            return Math.min(d, lerp(4, cy, fy)) < 0;
         }
-    }
 
-    /** Trilinear between the 8 corners round index i: f steps +1 in x, +CORNERS in z, +CORNERS² in y. */
-    private static double lerp(float[] f, int i, double fx, double fy, double fz) {
-        int up = CORNERS * CORNERS;
-        return Mth.lerp3(fx, fz, fy, f[i], f[i + 1], f[i + CORNERS], f[i + CORNERS + 1],
-                f[i + up], f[i + up + 1], f[i + up + CORNERS], f[i + up + CORNERS + 1]);
+        private double lerp(int part, int cy, double fy) {
+            return Mth.lerp(fy, layers[part][cy], layers[part][cy + 1]);
+        }
+
+        /** Blends the lattice across to column (lx, lz) at every level: f steps +1 in x, +CORNERS in z, +CORNERS² in y. */
+        private void column(int lx, int lz) {
+            column = lx + 16 * lz;
+            double fx = (lx % CELL_XZ) / (double) CELL_XZ, fz = (lz % CELL_XZ) / (double) CELL_XZ;
+            float[][] parts = {cheesy, entrance, tunnels, pillar, noodles};
+            for (int part = 0; part < 5; part++) {
+                float[] f = parts[part];
+                for (int cy = 0, i = lx / CELL_XZ + CORNERS * (lz / CELL_XZ); cy < ny; cy++, i += CORNERS * CORNERS)
+                    layers[part][cy] = Mth.lerp2(fx, fz, f[i], f[i + 1], f[i + CORNERS], f[i + CORNERS + 1]);
+            }
+        }
     }
 
     private static final class Probe implements DensityFunction.FunctionContext {

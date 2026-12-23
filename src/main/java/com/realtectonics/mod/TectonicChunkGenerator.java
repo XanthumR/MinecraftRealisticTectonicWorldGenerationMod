@@ -287,12 +287,17 @@ public final class TectonicChunkGenerator extends ChunkGenerator {
 
     @Override
     public CompletableFuture<ChunkAccess> fillFromNoise(Blender blender, RandomState random, StructureManager structures, ChunkAccess chunk) {
-        return CompletableFuture.supplyAsync(() -> fill(random, structures, chunk), FILL);
+        int r = WATER_REACH, w = 16 + 2 * r; // the widest the fill looks (caveCeilings)
+        return RealTectonics.terrain().tilesReady(chunk.getPos().getMinBlockX() - r, chunk.getPos().getMinBlockZ() - r, w, w)
+                .thenApplyAsync(v -> fill(random, structures, chunk), FILL);
     }
 
     private ChunkAccess fill(RandomState random, StructureManager structures, ChunkAccess chunk) {
         int x0 = chunk.getPos().getMinBlockX(), z0 = chunk.getPos().getMinBlockZ(), minY = chunk.getMinY();
-        Terrain.Column[] cols = columns(chunk, structures);
+        Filled filled = filled(chunk, structures);
+        FILLED.put(chunk, filled);
+        Terrain.Column[] cols = filled.cols;
+        int[] ceilings = filled.ceilings;
         int minSection = chunk.getMinSectionY();
 
         Heightmap oceanFloor = chunk.getOrCreateHeightmapUnprimed(Heightmap.Types.OCEAN_FLOOR_WG);
@@ -303,7 +308,6 @@ public final class TectonicChunkGenerator extends ChunkGenerator {
             for (Terrain.Column c : cols) highest = Math.max(highest, c.ground());
             caveField = caves(random).new Field(x0, z0, minY, highest);
         }
-        int[] ceilings = RealTectonics.terrain().deepCaves ? caveCeilings(x0, z0, cols) : null;
         for (int lz = 0; lz < 16; lz++)
             for (int lx = 0; lx < 16; lx++) {
                 int i = lx + 1 + (lz + 1) * 18;
@@ -391,7 +395,7 @@ public final class TectonicChunkGenerator extends ChunkGenerator {
                         section = chunk.getSection(index);
                         sectionIndex = index;
                     }
-                    section.setBlockState(lx, y & 15, lz, state, false);
+                    if (state != AIR) section.setBlockState(lx, y & 15, lz, state, false); // the sections start as air
                 }
                 if (wet && c.cover() == Terrain.Cover.CENOTE) hangVines(chunk, cols, i, c, x0 + lx, z0 + lz, lx, lz);
                 // Where a river steps down a block, let the edge water flow when the chunk loads: rapids, not a frozen wall.
@@ -455,10 +459,12 @@ public final class TectonicChunkGenerator extends ChunkGenerator {
         lo = Math.max(lo, chunk.getMinY() + 1); // never the bedrock floor
         hi = Math.min(hi, chunk.getMaxY());
         Beardifier beard = Beardifier.forStructuresInChunk(structures, pos);
+        boolean[] near = nearPieces(beard, pos.getMinBlockX() - 1, pos.getMinBlockZ() - 1);
         Probe probe = new Probe();
         BlockPos.MutableBlockPos at = new BlockPos.MutableBlockPos();
         for (int lz = 0; lz < 16; lz++)
             for (int lx = 0; lx < 16; lx++) {
+                if (!near[lx + 1 + (lz + 1) * 18]) continue;
                 Terrain.Column c = cols[lx + 1 + (lz + 1) * 18];
                 probe.x = pos.getMinBlockX() + lx;
                 probe.z = pos.getMinBlockZ() + lz;
@@ -539,9 +545,26 @@ public final class TectonicChunkGenerator extends ChunkGenerator {
         Terrain.Column[] cols = new Terrain.Column[18 * 18], relaxed = terrain.relaxedColumns(x0 - 1, z0 - 1, 18, 18);
         if (beard == Beardifier.EMPTY) return relaxed; // no structure here, as in most chunks: the ground stands as it is
         Probe probe = new Probe();
-        for (int dz = -1; dz <= 16; dz++)
-            for (int dx = -1; dx <= 16; dx++) cols[dx + 1 + (dz + 1) * 18] = beardify(relaxed[dx + 1 + (dz + 1) * 18], beard, x0 + dx, z0 + dz, probe);
+        boolean[] near = nearPieces(beard, x0 - 1, z0 - 1);
+        for (int i = 0; i < cols.length; i++) cols[i] = near[i] ? beardify(relaxed[i], beard, x0 - 1 + i % 18, z0 - 1 + i / 18, probe) : relaxed[i];
         return cols;
+    }
+
+    /** Which columns of the 18 x 18 from (x0, z0) lie within the 12 blocks a beard reaches round a piece or junction: it is 0 elsewhere. */
+    private static boolean[] nearPieces(Beardifier beard, int x0, int z0) {
+        boolean[] near = new boolean[18 * 18];
+        for (Beardifier.Rigid piece : ((com.realtectonics.mod.mixin.BeardifierAccess) beard).getPieces()) {
+            BoundingBox b = piece.box();
+            mark(near, b.minX() - x0, b.minZ() - z0, b.maxX() - x0, b.maxZ() - z0);
+        }
+        for (JigsawJunction j : ((com.realtectonics.mod.mixin.BeardifierAccess) beard).getJunctions())
+            mark(near, j.getSourceX() - x0, j.getSourceZ() - z0, j.getSourceX() - x0, j.getSourceZ() - z0);
+        return near;
+    }
+
+    private static void mark(boolean[] near, int x0, int z0, int x1, int z1) {
+        for (int z = Math.max(0, z0 - 12); z <= Math.min(17, z1 + 12); z++)
+            for (int x = Math.max(0, x0 - 12); x <= Math.min(17, x1 + 12); x++) near[x + z * 18] = true;
     }
 
     static final int BEARD_REACH = 24;     // blocks the ground may rise or sink under a structure
@@ -609,34 +632,46 @@ public final class TectonicChunkGenerator extends ChunkGenerator {
         return Math.max(c.water(), c.lava());
     }
 
-    @Override
-    public void applyCarvers(WorldGenRegion region, long seed, RandomState random, BiomeManager biomes, StructureManager structures, ChunkAccess chunk) {
+    /** What the fill worked out for a chunk, kept for its carvers' step. */
+    private record Filled(Terrain.Column[] cols, int[] ceilings) {}
+
+    private static final Map<ChunkAccess, Filled> FILLED = java.util.Collections.synchronizedMap(new java.util.WeakHashMap<>());
+
+    private static Filled filled(ChunkAccess chunk, StructureManager structures) {
         Terrain.Column[] cols = columns(chunk, structures);
-        int[] ceilings = RealTectonics.terrain().deepCaves ? caveCeilings(chunk.getPos().getMinBlockX(), chunk.getPos().getMinBlockZ(), cols) : null;
-        BlockState[][] roofs = ceilings == null ? null : roofs(chunk, cols, ceilings);
+        return new Filled(cols, RealTectonics.terrain().deepCaves ? caveCeilings(chunk.getPos().getMinBlockX(), chunk.getPos().getMinBlockZ(), cols) : null);
+    }
+
+    @Override
+    public void applyCarvers(WorldGenRegion region, long seed, RandomState random, BiomeManager biomes, StructureManager structures,
+                             ChunkAccess chunk) {
+        Filled filled = FILLED.remove(chunk);
+        if (filled == null) filled = filled(chunk, structures); // the chunk came back from disk between the two steps
+        Terrain.Column[] cols = filled.cols;
+        if (filled.ceilings != null && chunk instanceof net.minecraft.world.level.chunk.ProtoChunk proto)
+            proto.getOrCreateCarvingMask().setAdditionalMask(uncarved(chunk, cols, filled.ceilings));
         vanilla.applyCarvers(region, seed, random, biomes, structures, chunk);
-        sealCavesFromWater(chunk, cols, ceilings, roofs);
+        if (filled.ceilings == null) sealCavesFromWater(chunk, cols);
         alcoves(chunk, cols); // after the sealing, which would close a cave beside the water it is meant to open onto
         if (RealTectonics.terrain().newBiomes && sulfurRock().length > 0) lineSulfurCaves(chunk, cols, sulfurRock());
     }
 
     /**
-     * Format 98: each column's blocks from just over its cave ceiling to one over its ground (a snow layer), as filled
-     * before the carvers cut their tunnels: put back where a tunnel cut them, a roofed cave keeps the grass, soil, sand
-     * and snow of the land round it, not a patch of bare stone.
+     * Where the carvers may not cut: from just over each column's cave ceiling (format 98: carved tunnels stay as deep as the
+     * noise caves) to one over its ground (a snow layer), and all that can touch water or lava here or beside. They used to
+     * cut there and the blocks were put back after, on the one thread that runs every chunk's steps.
      */
-    private static BlockState[][] roofs(ChunkAccess chunk, Terrain.Column[] cols, int[] ceilings) {
-        int x0 = chunk.getPos().getMinBlockX(), z0 = chunk.getPos().getMinBlockZ();
-        BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
-        BlockState[][] out = new BlockState[256][];
-        for (int lz = 0; lz < 16; lz++)
-            for (int lx = 0; lx < 16; lx++) {
-                int i = lx + lz * 16, lo = roofBottom(chunk, ceilings[i]), hi = Math.min(cols[lx + 1 + (lz + 1) * 18].ground() + 1, chunk.getMaxY());
-                BlockState[] band = new BlockState[Math.max(0, hi - lo + 1)];
-                for (int y = lo; y <= hi; y++) band[y - lo] = chunk.getBlockState(pos.set(x0 + lx, y, z0 + lz));
-                out[i] = band;
-            }
-        return out;
+    private static net.minecraft.world.level.chunk.CarvingMask.Mask uncarved(ChunkAccess chunk, Terrain.Column[] cols, int[] ceilings) {
+        int[] from = new int[256], to = new int[256];
+        for (int k = 0; k < 256; k++) {
+            int i = (k & 15) + 1 + ((k >> 4) + 1) * 18, top = sealTop(chunk, cols, i), bottom = sealBottom(chunk, cols, i);
+            from[k] = roofBottom(chunk, ceilings[k]);
+            to[k] = cols[i].ground() + 1;
+            if (top < bottom) continue;
+            from[k] = Math.min(from[k], bottom);
+            to[k] = Math.max(to[k], top);
+        }
+        return (x, y, z) -> y >= from[(x & 15) + (z & 15) * 16] && y <= to[(x & 15) + (z & 15) * 16];
     }
 
     private static int roofBottom(ChunkAccess chunk, int ceiling) {
@@ -648,31 +683,34 @@ public final class TectonicChunkGenerator extends ChunkGenerator {
         vanilla.spawnOriginalMobs(region);
     }
 
+    /** The highest block here that can touch water or lava in this column or beside it; with sealBottom, the span kept closed. */
+    private static int sealTop(ChunkAccess chunk, Terrain.Column[] cols, int i) {
+        int nearFluid = Math.max(Math.max(fluid(cols[i]), Math.max(fluid(cols[i - 1]), fluid(cols[i + 1]))),
+                Math.max(fluid(cols[i - 18]), fluid(cols[i + 18])));
+        return Math.min(Math.max(fluid(cols[i]), Math.min(nearFluid, cols[i].ground())), chunk.getMaxY());
+    }
+
+    private static int sealBottom(ChunkAccess chunk, Terrain.Column[] cols, int i) {
+        // From format 43 only where air can touch the fluid: water and lava lie above the ground, so from the
+        // lowest ground here or beside up. Caves deeper down stay, closed off and dry, instead of being filled.
+        return RealTectonics.terrain().fastMath ? Math.max(chunk.getMinY() + 1, Math.min(Math.min(cols[i].ground(),
+                Math.min(cols[i - 1].ground(), cols[i + 1].ground())), Math.min(cols[i - 18].ground(), cols[i + 18].ground()))) : chunk.getMinY() + 1;
+    }
+
     /**
-     * Carvers run with no sea at all, and vanilla lets them carve water (overworld_carver_replaceables), so they
+     * Before format 98 (from it on `uncarved` keeps the carvers out). Carvers run with no sea at all, and vanilla lets them carve water (overworld_carver_replaceables), so they
      * leave air tunnels through seas, lakes and rivers. Undo that: water goes back above the bed, rock below it
      * and beside it. Crater lava lakes get the same treatment.
      */
-    private static void sealCavesFromWater(ChunkAccess chunk, Terrain.Column[] cols, int[] ceilings, BlockState[][] roofs) {
+    private static void sealCavesFromWater(ChunkAccess chunk, Terrain.Column[] cols) {
         int x0 = chunk.getPos().getMinBlockX(), z0 = chunk.getPos().getMinBlockZ();
         BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
         for (int lz = 0; lz < 16; lz++)
             for (int lx = 0; lx < 16; lx++) {
                 int i = lx + 1 + (lz + 1) * 18;
                 Terrain.Column c = cols[i];
-                int nearFluid = Math.max(Math.max(fluid(c), Math.max(fluid(cols[i - 1]), fluid(cols[i + 1]))),
-                        Math.max(fluid(cols[i - 18]), fluid(cols[i + 18])));
-                int top = Math.min(Math.max(fluid(c), Math.min(nearFluid, c.ground())), chunk.getMaxY());
-                // From format 43 only where air can touch the fluid: water and lava lie above the ground, so from the
-                // lowest ground here or beside up. Caves deeper down stay, closed off and dry, instead of being filled.
-                int bottom = RealTectonics.terrain().fastMath ? Math.max(chunk.getMinY() + 1, Math.min(Math.min(c.ground(),
-                        Math.min(cols[i - 1].ground(), cols[i + 1].ground())), Math.min(cols[i - 18].ground(), cols[i + 18].ground()))) : chunk.getMinY() + 1;
-                if (ceilings != null) { // format 98: the carvers' tunnels kept as deep as the noise caves, filled back as they were
-                    BlockState[] band = roofs[lx + lz * 16];
-                    for (int k = 0, lo = roofBottom(chunk, ceilings[lx + lz * 16]); k < band.length; k++)
-                        if (!band[k].isAir() && chunk.getBlockState(pos.set(x0 + lx, lo + k, z0 + lz)).isAir()) chunk.setBlockState(pos, band[k]);
-                }
-                for (int y = bottom; y <= top; y++)
+                int top = sealTop(chunk, cols, i);
+                for (int y = sealBottom(chunk, cols, i); y <= top; y++)
                     if (chunk.getBlockState(pos.set(x0 + lx, y, z0 + lz)).isAir())
                         chunk.setBlockState(pos, y <= c.ground() ? rock(c, y)
                                 : c.lava() != Terrain.Column.NO_WATER ? LAVA
@@ -862,10 +900,17 @@ public final class TectonicChunkGenerator extends ChunkGenerator {
                 for (int i = 0; i < 256; i++) lodes[i] = terrain.lode(x0 + (i & 15), z0 + (i >> 4), cols[i]);
             }
             int y0 = chunk.getSectionYFromSectionIndex(si) << 4;
+            BlockState plain = AIR; // the last block that was no ore: rock runs on, and asking the set for each was most of the time here
             for (int y = 0; y < 16; y++)
                 for (int z = 0; z < 16; z++)
                     for (int x = 0; x < 16; x++) {
-                        if (!THINNED.contains(section.getBlockState(x, y, z).getBlock()) || oreHash(x0 + x, y0 + y, z0 + z) < ORE_KEEP) continue;
+                        BlockState b = section.getBlockState(x, y, z);
+                        if (b == plain) continue;
+                        if (!THINNED.contains(b.getBlock())) {
+                            plain = b;
+                            continue;
+                        }
+                        if (oreHash(x0 + x, y0 + y, z0 + z) < ORE_KEEP) continue;
                         Terrain.Column c = cols[x + z * 16];
                         Deposits.Lode l = lodes[x + z * 16];
                         if (l != null && Deposits.ore(l, y0 + y, c.ground(), layerHash(c, y0 + y), oreHash(x0 + x, y0 + y, z0 + z)) != Deposits.Ore.NONE) continue; // a deposit's own

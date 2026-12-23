@@ -1101,6 +1101,39 @@ public final class Terrain {
         return cached(relaxedTiles, tileOrder, RELAX_CACHE, tx, tz, () -> relaxTile(tx * RELAX_TILE, tz * RELAX_TILE));
     }
 
+    private final java.util.concurrent.ConcurrentHashMap<Long, java.util.concurrent.CompletableFuture<Void>> comingTiles = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final java.util.concurrent.ExecutorService TILE_STARTERS = java.util.concurrent.Executors.newFixedThreadPool(4, r -> { // they mostly wait on TILE_POOL
+        Thread t = new Thread(r, "Tectonic terrain tile");
+        t.setPriority(Thread.MIN_PRIORITY + 1);
+        t.setDaemon(true);
+        return t;
+    });
+
+    /**
+     * Done once relaxedColumns(x0, z0, w, h) has its tiles, which it starts working out. A chunk's fill waits for this without
+     * holding a thread: before, one missing tile soon had every fill thread waiting for it, and chunks whose tiles were
+     * ready waited behind them (57 s of waiting in 27 s of generating).
+     */
+    public java.util.concurrent.CompletableFuture<Void> tilesReady(int x0, int z0, int w, int h) {
+        var ready = java.util.concurrent.CompletableFuture.<Void>completedFuture(null);
+        if (!rockfall) return ready;
+        for (int tz = Math.floorDiv(z0, RELAX_TILE); tz <= Math.floorDiv(z0 + h - 1, RELAX_TILE); tz++)
+            for (int tx = Math.floorDiv(x0, RELAX_TILE); tx <= Math.floorDiv(x0 + w - 1, RELAX_TILE); tx++) {
+                int x = tx, z = tz;
+                long key = (long) x << 32 | (z & 0xffffffffL);
+                java.util.concurrent.CompletableFuture<?> tile = relaxedTiles.get(key);
+                if (tile == null) tile = comingTiles.computeIfAbsent(key, k -> java.util.concurrent.CompletableFuture.runAsync(() -> {
+                    try {
+                        tile(x, z);
+                    } finally {
+                        comingTiles.remove(k);
+                    }
+                }, TILE_STARTERS));
+                ready = ready.thenCombine(tile, (a, b) -> null);
+            }
+        return ready;
+    }
+
     /**
      * The plain columns (before rockfall) of a BASE_BLOCK square, computed once. A rockfall tile works on itself and a
      * wide margin, which the tiles beside it also cover: before, each computed those columns again, 2.2 times the
