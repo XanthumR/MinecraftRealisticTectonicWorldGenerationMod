@@ -424,6 +424,8 @@ public final class Terrain {
     private final boolean gentleSlopes;   // side valleys 0.45x instead of 0.7x, crests less jagged, the strongest drawn up into sharp ridges: format 153
     private final boolean fadingBelts;    // every border between two climates fades through stands of one in the other (stands): format 154
     public final boolean largeStands;     // those stands twice as wide with smooth edges, and ordered steps between climates (Biome.step) instead of mixed biomes: format 155
+    public final boolean tallJungles;     // the wet tropics tall jungle, opening out as the rain thins or the dry season lengthens (Biome.wetTropics): format 156
+    private final boolean lakeArms;       // rivers run on through a lake's narrow arms, which hold no lake water, to the lake: format 157
     private final boolean outletBanks;    // a lake's shore ring leaves the banks of a river running out below it: format 147
     private final boolean ruggedRock;     // hard rock (collision belts, arcs) keeps steep ridges however low it stands: format 122
     private final boolean jaggedCrests;   // high crests broken into many summits and cols: format 123
@@ -642,6 +644,8 @@ public final class Terrain {
         gentleSlopes = data.format >= 153;
         fadingBelts = data.format >= 154;
         largeStands = data.format >= 155;
+        tallJungles = data.format >= 156;
+        lakeArms = data.format >= 157;
         ruggedRock = data.format >= 122;
         jaggedCrests = data.format >= 123;
         bareCrests = data.format >= 124;
@@ -3773,6 +3777,12 @@ public final class Terrain {
 
     private static final River NO_RIVER = new River(Float.MAX_VALUE, 0, 0, (byte) 0, 0, 0, 0, 0, -1, 0);
 
+    /** Format 157: the reach from a lake cell to the next runs along an arm too narrow for the lake's blurred outline to hold water in. */
+    private boolean lakeArm(int c) {
+        int r = data.receiver[c];
+        return lakeArms && r >= 0 && !Float.isNaN(lakeY[c]) && !Float.isNaN(lakeY[r]) && Math.min(lakes[c], lakes[r]) <= 0.5f;
+    }
+
     /** Distance from a glacial valley's centreline as a fraction of its trough's half width; 1 and beyond is outside. */
     private static float troughFraction(River valley, float width) {
         return valley == NO_RIVER ? 1 : (valley.edge + valley.half) / (troughWidth(valley) * width);
@@ -3886,7 +3896,9 @@ public final class Terrain {
                 if (r < 0 || data.metres[c] < 0 || data.ice[c] < minIce || data.flow[c] <= minFlow) continue;
                 // From format 82 a reach inside a lake is no river: drawn at the lake's surface, its banks stood up as
                 // ridges a few blocks under the water of a deep lake (a caldera's, x -62 z 2825, seed 3747905650848365592).
-                if (lakeRivers && minIce == 0 && !Float.isNaN(lakeY[c]) && !Float.isNaN(lakeY[r])) continue;
+                // From format 157 but where the lake is an arm a cell wide: its blurred outline holds no water there (share under 0.5),
+                // so a river ended in a point short of the lake it feeds (28 of 74 on seed 777; x -5592 z 6060, a player's report). It runs on to the water.
+                if (lakeRivers && minIce == 0 && !Float.isNaN(lakeY[c]) && !Float.isNaN(lakeY[r]) && (!lakeArm(c) || cubic(lakes, u, v) > 0.5f)) continue;
                 double au = iu + dx, bu = au + wrap(r % w - c % w), bv = r / w;
                 double su = bu - au, sv = bv - cy;
                 // A fjord's mouth runs on one more cell out to sea: its first sea cell can be a pocket the smooth coastline closes.
@@ -3894,7 +3906,7 @@ public final class Terrain {
                 // while the lake deepens, until it meets the water (blurred lake share 0.5): that cell is a shore cell,
                 // under half lake, and the river ended at its centre 10-15 blocks short of the water, across a dry flat
                 // at the lake's level (x 1266 z 770, a player's report). Not into the lake, where its banks were ridges.
-                boolean mouth = lakeMouths && minIce == 0 && !Float.isNaN(lakeY[r]);
+                boolean mouth = lakeMouths && minIce == 0 && !Float.isNaN(lakeY[r]) && !lakeArm(r); // down an arm the next reach goes on, and this one left a dead end beside it
                 double reach = minIce == Hydrology.FJORD && data.metres[r] < 0 || mouth ? 2 : 1;
                 double t = Math.clamp(((u - au) * su + (v - cy) * sv) / (su * su + sv * sv), 0, reach);
                 if (mouth && t > 1) {
@@ -4130,6 +4142,7 @@ public final class Terrain {
         if (largeStands && seasons) { // where a river's groundwater grows other vegetation no steps: all of them would crowd its narrow banks
             float plain = banks > 0 ? wet * (1 - banks / rainAndBanks) : wet;
             if (banks <= 0 || Biome.classify(metres, warm, plain, swing, summer) == b) b = Biome.step(b, metres, warm, plain, swing, summer);
+            if (tallJungles) b = Biome.wetTropics(b, plain, summer);
         } else if (ecotones && seasons) b = Biome.ecotone(b, metres, warm, wet, swing, summer, fadingBelts ? STAND_MIX : 1);
         return richBiomes ? zone(b, metres, t, wet, x, z) : b; // snow lies by the plain climate
     }

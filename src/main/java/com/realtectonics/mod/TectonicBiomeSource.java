@@ -143,6 +143,7 @@ public final class TectonicBiomeSource extends BiomeSource {
             case DRY_SCRUB -> List.of(p + "scrubland");
             case MAPLE_FOREST -> List.of(p + "maple_woods");
             case DRY_WOODLAND -> List.of(p + "woodland");
+            case JUNGLE -> List.of(v, p + "rainforest", v);                      // format 156: mostly the jungle of giant trees
             default -> List.of();
         };
     }
@@ -184,7 +185,7 @@ public final class TectonicBiomeSource extends BiomeSource {
             case TEMPERATE_RAINFOREST -> "old_growth_spruce_taiga";
             case SAVANNA -> "savanna";
             case TROPICAL_SEASONAL_FOREST -> "sparse_jungle";
-            case RAINFOREST -> "jungle";
+            case RAINFOREST, JUNGLE -> "jungle";
             case SNOWY_PEAKS -> "frozen_peaks";
             case ROCKY_PEAKS -> "stony_peaks";
             case SWAMP -> "swamp";
@@ -298,7 +299,7 @@ public final class TectonicBiomeSource extends BiomeSource {
         if (y <= dark && ground >= com.realtectonics.sim.Terrain.SEA_Y + DEEP_DARK_LAND && (rock == Rock.CRATON || rock == Rock.OROGEN)) return deepDark;
         if (rock == Rock.BASIN) return dripstone;
         return switch (above) {
-            case RAINFOREST, TROPICAL_SEASONAL_FOREST, SWAMP, MANGROVE, TEMPERATE_RAINFOREST -> lush;
+            case RAINFOREST, JUNGLE, TROPICAL_SEASONAL_FOREST, SWAMP, MANGROVE, TEMPERATE_RAINFOREST -> lush;
             default -> surface;
         };
     }

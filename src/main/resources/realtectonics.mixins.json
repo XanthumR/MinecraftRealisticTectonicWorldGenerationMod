@@ -3,6 +3,6 @@
   "minVersion": "0.8",
   "package": "com.realtectonics.mod.mixin",
   "compatibilityLevel": "JAVA_21",
-  "mixins": ["MonumentFloorMixin"],
+  "mixins": ["MonumentFloorMixin", "TreeHeightMixin"],
   "injectors": { "defaultRequire": 1 }
 }
