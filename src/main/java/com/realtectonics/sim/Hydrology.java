@@ -72,6 +72,14 @@ public final class Hydrology {
     static final float BELT_UPLIFT = 0.15f;      // format 112: crust units a pass a still-active collision belt rises while the rivers cut it (0.3 ran belts into MAX_CRUST)
     static final float BELT_FULL = 1;           // format 112: Planet.orogeny (blurred) at which a belt rises at the full rate
     static final int BELT_REACH = 3;            // format 112: blurs of the suture's activity: how many cells inland the belt rises
+    // Format 151: foreland basins. A range is heavy enough to bend the plate it stands on, so the land beside it sags into
+    // a long trough that the range's own rubble fills: a low plain with the big rivers (the Ganges, the Po, the Persian Gulf).
+    static final float FLEX_WIDTH = 5;       // cells, how far the plate bends (flexural parameter, ~200 km at Medium; the trough ends 2.4x as far out)
+    static final float FLEX_SAG = 0.15f;       // metres of sag at the foot per metre of range a cell away, summed over the range
+    static final float FLEX_MAX = 1000;        // metres the trough sinks at most over the whole erosion
+    static final float FLEX_BACK = 0.35f;       // share of the sag on the range's own plate; the plate pushed under bends most (the Ganges plain on India's side)
+    static final float FLEX_KEEL = 30;          // metres over the sea the filled trough stays, so it takes no land
+    static final float FLEX_FILLS = 2;          // metres a pass a trough sinks at least for the range's rubble to fill its lakes
     static final float CALDERA_SINK = 0.4f;     // of a collapsing volcano's height its summit sinks by, at most Volcano.CALDERA_DEPTH
     static final float CONE_BLEND = 400;        // metres over which two overlapping volcanoes' slopes round into each other
     static final float SUPER_DEPTH = 600;       // metres a supervolcano's caldera block sinks (Toba's lake is 500 m deep)
@@ -249,23 +257,29 @@ public final class Hydrology {
         // out sharp, and still before the last rivers, so water runs off their flanks instead of under them.
         float[] beforeCones = null;
         int conesAt = (int) (iterations * (1 - VOLCANO_YOUTH));
-        float[] uplift = beltUplift(planet);
+        float[] uplift = beltUplift(planet), sag = uplift == null ? null : foreland(planet, uplift, iterations);
         if (!planet.earth) iceFront = new float[w * h]; // Earth's real lakes come from its data
         for (int i = 0; i < iterations; i++) {
             if (Thread.currentThread().isInterrupted()) throw new CancellationException();
             if (i == conesAt) beforeCones = buildCones(planet);
             route();
+            fillTroughs(sag);
             markGlaciers();
             if (rockRate != null) rockRates();
             erode();
             creep();
             if (uplift != null) for (int g = 0; g < uplift.length; g++) if (uplift[g] > 0 && elevation[g] > 0) elevation[g] = Math.min(Planet.MAX_CRUST - Planet.SEA_LEVEL, elevation[g] + uplift[g]);
             if (riftMove != null) for (int g = 0; g < riftMove.length; g++) if (riftMove[g] != 0 && elevation[g] > 0) elevation[g] = Planet.fromMetres(Math.max(RIFT_KEEL, Planet.metres(elevation[g]) + riftMove[g]));
+            if (sag != null) for (int g = 0; g < sag.length; g++) if (sag[g] > 0) { // sinks, never under the keel; land already lower stays
+                float m = Planet.metres(elevation[g]);
+                if (m > FLEX_KEEL) elevation[g] = Planet.fromMetres(Math.max(FLEX_KEEL, m - sag[g]));
+            }
             progress.accept((i + 1) / (double) (iterations + 1));
         }
         if (beforeCones == null) beforeCones = buildCones(planet); // no erosion at all
         collapseCalderas(beforeCones);
         route();
+        fillTroughs(sag);
         markGlaciers();
         markFjords();
         markLakes();
@@ -284,6 +298,39 @@ public final class Hydrology {
         for (int pass = 0; pass < BELT_REACH; pass++) blur(u);
         for (int g = 0; g < u.length; g++) u[g] = BELT_UPLIFT * Math.min(1, u[g] / BELT_FULL);
         return u;
+    }
+
+    /**
+     * Format 151: metres a pass the land beside each rising belt sags under the belt's weight: a thin plate's bend under
+     * a load, deepest at the range's foot and gone ~2.4 FLEX_WIDTH out. The belt itself is held up by its thick crust.
+     * The range piles up on the plate that held the land (Planet.compositeRow); the other one is the one pushed under.
+     * ponytail: no forebulge (tens of metres).
+     */
+    private float[] foreland(Planet planet, float[] uplift, int iterations) {
+        int reach = (int) Math.ceil(2.4f * FLEX_WIDTH);
+        float[] sag = new float[w * h];
+        for (int g = 0; g < sag.length; g++) {
+            if (planet.orogeny[g] < 0.01f || elevation[g] <= 0) continue;
+            float load = Planet.metres(elevation[g]) * Math.min(1, planet.orogeny[g] / BELT_FULL);
+            for (int dy = -reach; dy <= reach; dy++)
+                for (int dx = -reach; dx <= reach; dx++) {
+                    double r = Math.hypot(dx, dy) / FLEX_WIDTH;
+                    int y = g / w + dy, at = Math.floorMod(g % w + dx, w) + y * w;
+                    if (y < 0 || y >= h || r >= 2.35) continue;
+                    sag[at] += (float) (load * (planet.owner[at] == planet.owner[g] ? FLEX_BACK : 1) * Math.exp(-r) * (Math.cos(r) + Math.sin(r)));
+                }
+        }
+        for (int g = 0; g < sag.length; g++) sag[g] = Math.min(FLEX_MAX, FLEX_SAG * sag[g]) * (1 - uplift[g] / BELT_UPLIFT) / iterations;
+        return sag;
+    }
+
+    /** Format 151: the rivers' rubble fills a sagging trough up to where it spills, so it is a plain they cross, not a lake. */
+    private void fillTroughs(float[] sag) {
+        if (sag != null) for (int g = 0; g < sag.length; g++) if (sag[g] > FLEX_FILLS && elevation[g] > 0 && riftMove(g) >= 0) elevation[g] = Math.max(elevation[g], surface[g]);
+    }
+
+    private float riftMove(int g) {
+        return riftMove == null ? 0 : riftMove[g];
     }
 
     /**
@@ -353,7 +400,7 @@ public final class Hydrology {
                     int g = Math.floorMod(cu + dx, w) + (cv + dy) * w;
                     float s = placed.surfaceMetres(dx * Terrain.BLOCKS_PER_CELL, dy * Terrain.BLOCKS_PER_CELL, style);
                     if (style != Volcano.TUYA) debris[g] = Math.max(debris[g], Volcano.DEBRIS_THICK * placed.riseMetres() * (float) placed.debris(dx * Terrain.BLOCKS_PER_CELL, dy * Terrain.BLOCKS_PER_CELL));
-                    if (s <= placed.baseMetres()) continue; // past this side's footprint
+                    if (s <= placed.baseMetres() + 1) continue; // past this side's footprint (a metre: rounding left some cones 0.0002 m over their base out there, a disc of flat land in the sea)
                     if (Float.isNaN(cones[g]) || s > cones[g]) rate[g] = YOUNG_LAVA + (1 - YOUNG_LAVA) * dead; // the topmost cone's lava is what wears
                     cones[g] = Float.isNaN(cones[g]) ? s : smoothMax(cones[g], s, CONE_BLEND);
                 }

@@ -60,4 +60,28 @@ class HydrologyTest {
         assertTrue(coastal.get(coastal.size() / 2) > -Hydrology.SHELF_BREAK, "no shelf: median coastal depth " + coastal.get(coastal.size() / 2));
         assertTrue(deepest < -3000, "shelves filled in the deep ocean");
     }
+
+    /** Format 151: the land beside a rising range sags into a trough, land far from it doesn't, and none of it drowns. */
+    @Test
+    void landSagsBesideRange() {
+        Planet p = new Planet(128, 64, 4, 5);
+        p.orogeny = new float[p.w * p.h];
+        java.util.Arrays.fill(p.owner, 0);
+        for (float[] f : new float[][]{p.subduction, p.spreading, p.collision}) java.util.Arrays.fill(f, 0);
+        for (int g = 0; g < p.w * p.h; g++) {
+            int x = g % p.w;
+            p.height[g] = x < 20 ? Planet.OCEAN : x == 70 ? 9 : Planet.CONTINENT;
+            p.orogeny[g] = x == 70 ? 1 : 0;
+        }
+        float[] rain = new float[p.w * p.h];
+        java.util.Arrays.fill(rain, 1000);
+        Hydrology hy = new Hydrology(p, rain, 20, 5);
+        double beside = 0, far = 0;
+        for (int y = 16; y < 48; y++) {
+            for (int x : new int[]{75, 76}) beside += hy.elevation[x + y * p.w];
+            for (int x : new int[]{95, 96}) far += hy.elevation[x + y * p.w];
+            for (int x = 30; x < 110; x++) assertTrue(hy.elevation[x + y * p.w] >= 0);
+        }
+        assertTrue(beside < 0.8 * far, beside + " beside, " + far + " far");
+    }
 }
