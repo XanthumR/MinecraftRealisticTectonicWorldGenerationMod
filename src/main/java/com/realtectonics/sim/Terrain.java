@@ -423,6 +423,7 @@ public final class Terrain {
     private final boolean trueTilts;      // no tilted blocks at the edge of the mapped trench distance, where they stood as thin walls: format 152
     private final boolean gentleSlopes;   // side valleys 0.45x instead of 0.7x, crests less jagged, the strongest drawn up into sharp ridges: format 153
     private final boolean fadingBelts;    // every border between two climates fades through stands of one in the other (stands): format 154
+    public final boolean largeStands;     // those stands twice as wide with smooth edges, and ordered steps between climates (Biome.step) instead of mixed biomes: format 155
     private final boolean outletBanks;    // a lake's shore ring leaves the banks of a river running out below it: format 147
     private final boolean ruggedRock;     // hard rock (collision belts, arcs) keeps steep ridges however low it stands: format 122
     private final boolean jaggedCrests;   // high crests broken into many summits and cols: format 123
@@ -640,6 +641,7 @@ public final class Terrain {
         trueTilts = data.format >= 152;
         gentleSlopes = data.format >= 153;
         fadingBelts = data.format >= 154;
+        largeStands = data.format >= 155;
         ruggedRock = data.format >= 122;
         jaggedCrests = data.format >= 123;
         bareCrests = data.format >= 124;
@@ -3670,7 +3672,7 @@ public final class Terrain {
 
     /** variety for the mixed vegetation between two climates (Biome.ecotone): from format 154 in stands a few dozen blocks wide, as the climates round it. */
     public float mixVariety(int realX, int realZ) {
-        return fadingBelts ? 0.5f + 0.499f * (float) Math.tanh(2.5 * stands((realX + 8192) / (double) zoom, realZ / (double) zoom)) : variety(realX, realZ); // read far off, so it doesn't follow the stands round it
+        return fadingBelts && !largeStands ? 0.5f + 0.499f * (float) Math.tanh(2.5 * stands((realX + 8192) / (double) zoom, realZ / (double) zoom)) : variety(realX, realZ); // read far off, so it doesn't follow the stands round it
     }
 
     /** Patchiness for snow and rock, -1..1, at real block (x, z): coherent over a few dozen blocks. */
@@ -4097,9 +4099,15 @@ public final class Terrain {
      * Format 154: about -1..1, shaded damp ground to open dry ground, in ragged stands a few dozen blocks wide. Real climates
      * meet as woods with clearings, then meadows with groves: soil, slope and shade tip each spot to one side or the other, the
      * more rarely the farther it lies from the border. Tipping the climate itself fades every border by its own distance; an even
-     * mix (format 120) stopped at its edges and only five pairs of climates had one.
+     * mix (format 120) stopped at its edges and only five pairs of climates had one. From format 155 the stands are twice as
+     * wide and smoother, and Biome.step's ordered steps replace the narrow ring of mixed biomes: with Biomes O' Plenty that held four, and
+     * whole borders broke into biomes a chunk wide (a player's report; a new biome every 91 blocks walked).
      */
     private float stands(double x, double z) {
+        if (largeStands) {
+            double wx = x + 2 * STAND_WARP / zoom * fine(x, z, 128, 162), wz = z + 2 * STAND_WARP / zoom * fine(x, z, 128, 163);
+            return fine(wx, wz, 256, 164) + 0.15f * fine(wx, wz, 64, 165);
+        }
         double wx = x + STAND_WARP / zoom * fine(x, z, 64, 162), wz = z + STAND_WARP / zoom * fine(x, z, 64, 163); // bent, or the noise's square lattice shows
         return fine(wx, wz, 128, 164) + 0.5f * fine(wx, wz, 32, 165);
     }
@@ -4107,7 +4115,7 @@ public final class Terrain {
 
     /** banks: mm of rain a river's groundwater stands in for. */
     private Biome biome(double x, double z, double u, double v, float y, float banks) {
-        float t = localTemperature(x, z, u, v, y), rain = bilinear(data.precipitation, u, v) + banks;
+        float t = localTemperature(x, z, u, v, y), rain = bilinear(data.precipitation, u, v) + banks, rainAndBanks = rain;
         if (organic) rain *= 1 + 0.12f * noise(x, z, 256, 24) + 0.06f * noise(x, z, 64, 25);
         float swing = seasons ? bilinear(data.amplitude, u, v) : 0, summer = seasons ? bilinear(data.summerRain, u, v) : 0;
         float metres = toMetres(y), warm = t, wet = rain;
@@ -4119,7 +4127,10 @@ public final class Terrain {
             metres = Math.max(0, metres + STAND_METRES * stand);
         }
         Biome b = seasons ? Biome.classify(metres, warm, wet, swing, summer) : Biome.classify(metres, warm, wet, iceCapBelow);
-        if (ecotones && seasons) b = Biome.ecotone(b, metres, warm, wet, swing, summer, fadingBelts ? STAND_MIX : 1);
+        if (largeStands && seasons) { // where a river's groundwater grows other vegetation no steps: all of them would crowd its narrow banks
+            float plain = banks > 0 ? wet * (1 - banks / rainAndBanks) : wet;
+            if (banks <= 0 || Biome.classify(metres, warm, plain, swing, summer) == b) b = Biome.step(b, metres, warm, plain, swing, summer);
+        } else if (ecotones && seasons) b = Biome.ecotone(b, metres, warm, wet, swing, summer, fadingBelts ? STAND_MIX : 1);
         return richBiomes ? zone(b, metres, t, wet, x, z) : b; // snow lies by the plain climate
     }
 

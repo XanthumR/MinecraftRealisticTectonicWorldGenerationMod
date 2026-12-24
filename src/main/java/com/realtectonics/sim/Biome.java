@@ -20,7 +20,10 @@ public enum Biome {
     OASIS(0x4caa3c),
     // From format 120: the belts where two climates meet and the vegetation of both mixes (ecotones), and the dry-summer
     // Mediterranean climate (California, the Mediterranean, central Chile, the Cape, south-west Australia).
-    FOREST_STEPPE(0x82aa4c), FOREST_TUNDRA(0x6e8c6e), SEMI_DESERT(0xc8be82), WOODED_SAVANNA(0x9aaa46), MIXED_FOREST(0x3c7040), MEDITERRANEAN(0x9a9a4a);
+    FOREST_STEPPE(0x82aa4c), FOREST_TUNDRA(0x6e8c6e), SEMI_DESERT(0xc8be82), WOODED_SAVANNA(0x9aaa46), MIXED_FOREST(0x3c7040), MEDITERRANEAN(0x9a9a4a),
+    // From format 155: the steps from one climate's vegetation to the next's, each between its neighbours in trees and grass colour (step).
+    TREE_SAVANNA(0x9aa840), WOODLAND_EDGE(0x5a964a), PARKLAND(0x7aac52), OPEN_TAIGA(0x5a8a50), SNOWY_CLEARING(0x7c9a8c), SHRUB_TUNDRA(0x94966e),
+    DESERT_EDGE(0xdccc8c), DRY_SCRUB(0xb8b46e), MAPLE_FOREST(0x4a7a4a), DRY_WOODLAND(0x7a9a40);
 
     public final int color;
 
@@ -40,14 +43,51 @@ public enum Biome {
      * main groups file as plain temperate. width: times those margins (narrower from format 154, where the climate wobbles).
      */
     public static Biome ecotone(Biome b, float metres, float temperature, float rainMm, float swing, float summerShare, float width) {
-        if ((b == GRASSLAND || b == TEMPERATE_FOREST) && summerShare < MED_SUMMER && temperature >= MED_MEAN && temperature < 20 && temperature - swing > MED_COLD)
-            return MEDITERRANEAN;
+        if (mediterranean(b, temperature, swing, summerShare)) return MEDITERRANEAN;
         for (Biome o : new Biome[]{classify(metres, temperature, rainMm * (1 + ECO_RAIN * width), swing, summerShare), classify(metres, temperature, rainMm * (1 - ECO_RAIN * width), swing, summerShare),
                 classify(metres, temperature + ECO_WARMTH * width, rainMm, swing, summerShare), classify(metres, temperature - ECO_WARMTH * width, rainMm, swing, summerShare)}) {
             Biome e = between(b, o);
             if (e != null) return e;
         }
         return b;
+    }
+
+    // Format 155: how far from a border its steps reach: share more or less rain, °C, share of the rain in the warm half (the dry season that parts jungle from savanna)
+    static final float STEP_RAIN = 0.15f, STEP_WARMTH = 1.5f, STEP_SUMMER = 0.05f;
+
+    /**
+     * Format 155: near a border the vegetation goes over in steps, each side its own: forest, forest full of clearings, fields
+     * with groves, grassland; jungle, open jungle, savanna thick with trees, savanna. The nearest border decides. Format 120's
+     * even mixes had no order, and the longer dry season, where jungle most often gives way to savanna, had none.
+     */
+    static Biome step(Biome b, float metres, float t, float rain, float swing, float summer) {
+        if (mediterranean(b, t, swing, summer)) return MEDITERRANEAN;
+        for (float by = 0.5f; by <= 1; by += 0.5f)
+            for (int way = 0; way < 6; way++) {
+                float d = (way & 1) == 0 ? by : -by;
+                Biome e = toward(b, way < 2 ? classify(metres, t, rain * (1 + STEP_RAIN * d), swing, summer) : way < 4 ? classify(metres, t + STEP_WARMTH * d, rain, swing, summer)
+                        : classify(metres, t, rain, swing, summer + STEP_SUMMER * d));
+                if (e != null) return e;
+            }
+        return b;
+    }
+
+    /** The step on b's side of its border with o; null where they are alike enough. */
+    private static Biome toward(Biome b, Biome o) {
+        return switch (b) {
+            case SAVANNA -> o == TROPICAL_SEASONAL_FOREST || o == RAINFOREST ? TREE_SAVANNA : o == DESERT ? DRY_SCRUB : o == TEMPERATE_FOREST ? DRY_WOODLAND : null;
+            case TEMPERATE_FOREST -> o == GRASSLAND ? WOODLAND_EDGE : o == TAIGA ? MAPLE_FOREST : o == SAVANNA ? DRY_WOODLAND : null;
+            case GRASSLAND -> o == TEMPERATE_FOREST ? PARKLAND : o == TAIGA ? OPEN_TAIGA : o == DESERT ? DRY_SCRUB : null;
+            case STEPPE -> o == TAIGA ? OPEN_TAIGA : o == DESERT ? DRY_SCRUB : null;
+            case TAIGA -> o == TUNDRA ? SNOWY_CLEARING : o == TEMPERATE_FOREST ? MAPLE_FOREST : o == GRASSLAND || o == STEPPE ? OPEN_TAIGA : null;
+            case TUNDRA -> o == TAIGA ? SHRUB_TUNDRA : null;
+            case DESERT -> o == STEPPE || o == SAVANNA || o == GRASSLAND ? DESERT_EDGE : null;
+            default -> null; // the seasonal forest is itself the open step between rainforest and savanna
+        };
+    }
+
+    private static boolean mediterranean(Biome b, float temperature, float swing, float summerShare) {
+        return (b == GRASSLAND || b == TEMPERATE_FOREST) && summerShare < MED_SUMMER && temperature >= MED_MEAN && temperature < 20 && temperature - swing > MED_COLD;
     }
 
     private static Biome between(Biome a, Biome o) {

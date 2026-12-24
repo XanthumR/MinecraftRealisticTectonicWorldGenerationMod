@@ -14,8 +14,10 @@
   main peaks rise to clear rocky ridges (new worlds only).
 - **No thin rock walls across the land**: tilted blocks of mountain could stand as a long, thin slice of wall in places far
   from where they belong (new worlds only).
-- **Biomes fade into each other**: walking from one climate to the next, forest opens into clearings, then grassland with
-  small woods, then open grassland, instead of switching along a line. Every climate border does this now (new worlds only).
+- **Biomes change gradually**: walking from one climate to the next, the land goes over in steps instead of switching along a
+  line: jungle, open jungle, savanna full of trees, savanna; forest, forest with clearings, fields with a few trees,
+  grassland; desert, scrub, steppe. Best with Biomes O' Plenty (new worlds only).
+- **Trees on wooded badlands** with William Wythers' Overhauled Overworld, which left our high plateaus bare (new worlds only).
 - **Faster world generation**: about 10% more chunks a second; the terrain is the same, in worlds you already have too.
 
 ## 0.1.7 (2026-12-22)
