@@ -10,6 +10,10 @@
   rivers along the mountains' foot, like the Ganges plain below the Himalaya (new worlds only).
 - **No round islands of flat land**: a few volcanoes near the sea stood in a perfect circle of flat land over 1,000 blocks
   wide (new worlds only).
+- **Gentler mountains with sharp ridges**: mountainsides are less steep, with smoother valleys to walk through, while the
+  main peaks rise to clear rocky ridges (new worlds only).
+- **No thin rock walls across the land**: tilted blocks of mountain could stand as a long, thin slice of wall in places far
+  from where they belong (new worlds only).
 - **Faster world generation**: about 10% more chunks a second; the terrain is the same, in worlds you already have too.
 
 ## 0.1.7 (2026-12-22)
