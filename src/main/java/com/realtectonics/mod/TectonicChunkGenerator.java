@@ -222,17 +222,73 @@ public final class TectonicChunkGenerator extends ChunkGenerator {
             s.getCarvers().forEach(out::addCarver);
             List<net.minecraft.core.HolderSet<PlacedFeature>> steps = s.features();
             for (int step = 0; step < steps.size(); step++)
-                for (Holder<PlacedFeature> f : steps.get(step)) if (!groundDisk(f)) out.addFeature(step, f);
+                for (Holder<PlacedFeature> f : steps.get(step)) if (!groundDisk(f)) out.addFeature(step, regionMarker(f) ? MARKERS.computeIfAbsent(f, TectonicChunkGenerator::cornerDisk) : f);
             return out.build();
         });
     }
 
     private static final Map<Holder<net.minecraft.world.level.biome.Biome>, BiomeGenerationSettings> DECORATION = new ConcurrentHashMap<>();
 
+    /**
+     * WWOO 2.7's region markers: each biome's `placer/` disks swap the bedrock (and the two layers over it) for a block that
+     * tells its trees which kind of forest stands here, and most of its trees grow only over their own. Left out with the
+     * other disks, its jungles had no tree at all. The floor is put back once the chunk is planted (`restoreFloor`).
+     * Not its bedrock sealer, nor the `_deep` ones, which lay moss and dripstone in caves.
+     */
+    private static boolean regionMarker(Holder<PlacedFeature> f) {
+        return f.unwrapKey().map(k -> k.identifier().getNamespace().equals("wythers") && k.identifier().getPath().startsWith("placer/")
+                && !k.identifier().getPath().endsWith("_deep") && !k.identifier().getPath().endsWith("bedrock_sealer")).orElse(false);
+    }
+
+    /**
+     * A marker's disk once, on the chunk's corner, instead of 60 times all over the chunk: the corner is where the trees look
+     * for it (their height_range comes before in_square), and the 60 cost a sixth to a quarter of the generation speed.
+     */
+    private static Holder<PlacedFeature> cornerDisk(Holder<PlacedFeature> f) {
+        return Holder.direct(new PlacedFeature(f.value().feature(), f.value().placement().stream()
+                .filter(p -> !(p instanceof net.minecraft.world.level.levelgen.placement.CountPlacement) && !(p instanceof net.minecraft.world.level.levelgen.placement.InSquarePlacement)).toList()));
+    }
+
+    private static final Map<Holder<PlacedFeature>, Holder<PlacedFeature>> MARKERS = new ConcurrentHashMap<>(); // one for all the biomes sharing it
+
+    private static volatile boolean markers; // whether any biome here has them
+
+    private static final java.util.Set<net.minecraft.world.level.block.Block> UPPER_MARKERS = java.util.Set.of(Blocks.MOSS_BLOCK, Blocks.DRIPSTONE_BLOCK, Blocks.SCULK, Blocks.CONCRETE.black());
+    private static final int MARKER_REACH = 7; // blocks the markers' disks reach round the chunk's corner
+
+    /**
+     * No moss marker under sparse jungle: lush caves lay it, and with it WWOO grows the full rainforest. Its lush caves are
+     * patches; ours lie under all the wet tropics, so sparse jungle stood as dense as jungle (15 -> 245 logs a chunk).
+     * Its trees ask only the chunk's corner, and the moss doesn't take on concrete; `restoreFloor` removes it.
+     */
+    private static void keepSparse(WorldGenLevel level, ChunkAccess chunk) {
+        int x = chunk.getPos().getMinBlockX(), z = chunk.getPos().getMinBlockZ();
+        BlockPos middle = new BlockPos(x + 8, level.getHeight(Heightmap.Types.OCEAN_FLOOR_WG, x + 8, z + 8), z + 8);
+        if (level.getBiome(middle).is(net.minecraft.world.level.biome.Biomes.SPARSE_JUNGLE))
+            level.setBlock(new BlockPos(x, chunk.getMinY() + 1, z), Blocks.CONCRETE.black().defaultBlockState(), 2);
+    }
+
+    /** Bedrock again where the region markers lay, or the world's floor would be wood, with the void under it. */
+    private static void restoreFloor(WorldGenLevel level, ChunkAccess chunk) {
+        BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
+        int x0 = chunk.getPos().getMinBlockX(), z0 = chunk.getPos().getMinBlockZ(), y = chunk.getMinY();
+        for (int z = z0 - MARKER_REACH; z <= z0 + MARKER_REACH; z++)
+            for (int x = x0 - MARKER_REACH; x <= x0 + MARKER_REACH; x++) {
+                if (!level.getBlockState(pos.set(x, y, z)).is(Blocks.BEDROCK)) level.setBlock(pos, BEDROCK, 2);
+                for (int up = 1; up <= 2; up++)
+                    if (UPPER_MARKERS.contains(level.getBlockState(pos.set(x, y + up, z)).getBlock())) level.setBlock(pos, DEEPSLATE, 2);
+            }
+    }
+
     private static boolean groundDisk(Holder<PlacedFeature> f) {
+        if (regionMarker(f)) {
+            markers = true;
+            return false;
+        }
         Feature<?> type = f.value().feature().value().feature();
         return f.unwrapKey().map(k -> k.identifier().getNamespace().equals("wythers")
                 && (type == Feature.DISK || type == Feature.ORE || type == Feature.SCATTERED_ORE || k.identifier().getPath().startsWith("terrain/")
+                || k.identifier().getPath().startsWith("farm/") // crops and hay for fields its disks would have laid
                 || LEFT_OUT.contains(k.identifier().getPath()))).orElse(false);
     }
 
@@ -240,8 +296,9 @@ public final class TectonicChunkGenerator extends ChunkGenerator {
     // is any badlands plain at 1,000-1,700 m, and they grew there as a dense forest on the red sand (x 4419 z -1802).
     // Its badlands berries: ripe sweet berry bushes in patches on bare red sand, half its tries (the rest on grass, which
     // its badlands had and ours don't); thickets of berries on desert sand (x 2977 z -2542).
+    // Its banyans where jungle meets dark forest: they reach two chunks away, an error in the log each time (hundreds).
     private static final java.util.Set<String> LEFT_OUT = java.util.Set.of("vegetation/local/trees/pine_mesa",
-            "vegetation/local/patch/berries_badlands");
+            "vegetation/local/patch/berries_badlands", "vegetation/local/trees/dark_jungle");
 
     public PlanetSettings planet() {
         return planet;
@@ -1085,7 +1142,9 @@ public final class TectonicChunkGenerator extends ChunkGenerator {
      */
     @Override
     public void applyBiomeDecoration(WorldGenLevel level, ChunkAccess chunk, StructureManager structures) {
+        if (markers) keepSparse(level, chunk);
         super.applyBiomeDecoration(level, chunk, structures);
+        if (markers) restoreFloor(level, chunk);
         Terrain terrain = RealTectonics.terrain();
         if (terrain.deposits && RealTectonics.settings().scarceOres()) thinOres(chunk, terrain);
         if (terrain.largeStands) mesaOaks(level, chunk);

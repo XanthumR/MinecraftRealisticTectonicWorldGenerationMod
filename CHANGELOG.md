@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **WWOO's forests are back (Fabric)**: with William Wythers' Overhauled Overworld 2.7 jungles stood without trees and other
+  forests were thin; its own trees grow there again (also in existing worlds, on land not visited yet).
 - **Rarer sculk and ancient cities**: the deep dark no longer fills the whole deepslate layer under high inland country and
   mountains. It lies there in patches that widen with depth, about as common as in vanilla (new worlds only).
 - **No thin rock fins between rivers**: where two rivers run close together before they meet, the strip of land between them
