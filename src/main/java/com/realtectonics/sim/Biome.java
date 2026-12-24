@@ -37,13 +37,13 @@ public enum Biome {
      * warmth either way, would turn into its neighbour's lies in the belt where the two meet, where real vegetation mixes:
      * forest-steppe (the Ukrainian and Canadian parkland), forest-tundra, semi-desert scrub, wooded savanna, mixed
      * conifer and broadleaf forest. Mild winters, a warm mean and a dry summer make the Mediterranean, which Koeppen's
-     * main groups file as plain temperate.
+     * main groups file as plain temperate. width: times those margins (narrower from format 154, where the climate wobbles).
      */
-    public static Biome ecotone(Biome b, float metres, float temperature, float rainMm, float swing, float summerShare) {
+    public static Biome ecotone(Biome b, float metres, float temperature, float rainMm, float swing, float summerShare, float width) {
         if ((b == GRASSLAND || b == TEMPERATE_FOREST) && summerShare < MED_SUMMER && temperature >= MED_MEAN && temperature < 20 && temperature - swing > MED_COLD)
             return MEDITERRANEAN;
-        for (Biome o : new Biome[]{classify(metres, temperature, rainMm * (1 + ECO_RAIN), swing, summerShare), classify(metres, temperature, rainMm * (1 - ECO_RAIN), swing, summerShare),
-                classify(metres, temperature + ECO_WARMTH, rainMm, swing, summerShare), classify(metres, temperature - ECO_WARMTH, rainMm, swing, summerShare)}) {
+        for (Biome o : new Biome[]{classify(metres, temperature, rainMm * (1 + ECO_RAIN * width), swing, summerShare), classify(metres, temperature, rainMm * (1 - ECO_RAIN * width), swing, summerShare),
+                classify(metres, temperature + ECO_WARMTH * width, rainMm, swing, summerShare), classify(metres, temperature - ECO_WARMTH * width, rainMm, swing, summerShare)}) {
             Biome e = between(b, o);
             if (e != null) return e;
         }

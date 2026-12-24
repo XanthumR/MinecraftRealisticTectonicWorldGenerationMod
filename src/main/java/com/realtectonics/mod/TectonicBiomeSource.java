@@ -261,7 +261,7 @@ public final class TectonicBiomeSource extends BiomeSource {
             c.keys[slot] = key;
             c.sim[slot] = terrain.biomeAtCached(bx, bz);
             var options = biomes.get(c.sim[slot]);
-            c.values[slot] = options.size() == 1 ? options.get(0) : options.get((int) (terrain.variety(bx, bz) * options.size()));
+            c.values[slot] = options.size() == 1 ? options.get(0) : options.get((int) ((c.sim[slot].ordinal() >= Biome.FOREST_STEPPE.ordinal() ? terrain.mixVariety(bx, bz) : terrain.variety(bx, bz)) * options.size()));
             Holder<net.minecraft.world.level.biome.Biome> n = terrain.newBiomes ? newer.get(c.sim[slot]) : null;
             if (n != null && terrain.variety(bx + NEW_OFFSET, bz + NEW_OFFSET) < NEW_SHARE) c.values[slot] = n;
             c.ground[slot] = UNKNOWN;
