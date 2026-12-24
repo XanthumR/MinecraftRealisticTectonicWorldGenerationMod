@@ -1056,7 +1056,7 @@ public final class TectonicChunkGenerator extends ChunkGenerator {
      * into coarse dirt and tufts of grass, and the steppe beyond it grows sandy bare patches.
      */
     private static Surface dryEdge(Surface s, Terrain.Column c, int x, int z) {
-        boolean desert = c.biome() == Biome.DESERT, steppe = c.biome() == Biome.STEPPE || c.biome() == Biome.GRASSLAND || c.biome() == Biome.SEMI_DESERT; // semi-desert (format 120): sandy patches in its scrub
+        boolean desert = c.biome() == Biome.DESERT, steppe = c.biome() == Biome.STEPPE || c.biome() == Biome.GRASSLAND || c.biome() == Biome.SEMI_DESERT || c.biome() == Biome.DESERT_EDGE || c.biome() == Biome.DRY_SCRUB; // semi-desert (formats 120, 155): sandy patches in its scrub
         if (!(desert && s == SAND || steppe && s == GRASS)) return s;
         Terrain terrain = RealTectonics.terrain();
         float dry = terrain.aridity(x, z, c.ground()), patch = 0.5f + 0.5f * terrain.patch(x, z);
@@ -1088,6 +1088,7 @@ public final class TectonicChunkGenerator extends ChunkGenerator {
         super.applyBiomeDecoration(level, chunk, structures);
         Terrain terrain = RealTectonics.terrain();
         if (terrain.deposits && RealTectonics.settings().scarceOres()) thinOres(chunk, terrain);
+        if (terrain.largeStands) mesaOaks(level, chunk);
         BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos(), below = new BlockPos.MutableBlockPos();
         int x0 = chunk.getPos().getMinBlockX(), z0 = chunk.getPos().getMinBlockZ();
         // Vanilla's river and ocean biomes lay round gravel disks on the bed; in shallow braided rivers they read as gray
@@ -1119,6 +1120,28 @@ public final class TectonicChunkGenerator extends ChunkGenerator {
                     if (b.hasProperty(SnowyBlock.SNOWY)) level.setBlock(pos, b.setValue(SnowyBlock.SNOWY, true), 2);
                 }
             }
+    }
+
+    static final int MESA_OAKS = 5; // tries a chunk, as vanilla's own wooded badlands
+
+    /**
+     * Format 155: the oaks of wooded badlands where a mod took vanilla's away. WWOO grows eucalyptus there instead, in rare
+     * regions and only up to y 150; ours lie on high plateaus, so they stood bare (a player's screenshot, x 12697 z -2087).
+     * Placed here, not among the biome's features: one more there would shift the seeds of all the others.
+     * The tree is the one in vanilla's own placement: WWOO 2.7 makes the plain `oak` a tall one that won't grow on coarse dirt.
+     */
+    private void mesaOaks(WorldGenLevel level, ChunkAccess chunk) {
+        var random = new net.minecraft.world.level.levelgen.WorldgenRandom(new net.minecraft.world.level.levelgen.LegacyRandomSource(0));
+        random.setLargeFeatureSeed(level.getSeed() + 155, chunk.getPos().x(), chunk.getPos().z());
+        for (int i = 0; i < MESA_OAKS; i++) {
+            int x = chunk.getPos().getMinBlockX() + random.nextInt(16), z = chunk.getPos().getMinBlockZ() + random.nextInt(16);
+            BlockPos at = new BlockPos(x, level.getHeight(Heightmap.Types.OCEAN_FLOOR, x, z), z);
+            var biome = level.getBiome(at);
+            if (!biome.is(net.minecraft.world.level.biome.Biomes.WOODED_BADLANDS) || !level.getFluidState(at).isEmpty() || !Blocks.OAK_SAPLING.defaultBlockState().canSurvive(level, at)
+                    || biome.value().getGenerationSettings().features().stream().anyMatch(s -> s.stream().anyMatch(f -> f.is(net.minecraft.data.worldgen.placement.VegetationPlacements.TREES_BADLANDS)))) continue;
+            level.registryAccess().lookupOrThrow(net.minecraft.core.registries.Registries.PLACED_FEATURE)
+                    .getOrThrow(net.minecraft.data.worldgen.placement.VegetationPlacements.TREES_BADLANDS).value().feature().value().place(level, this, random, at);
+        }
     }
 
     private static final java.util.Set<net.minecraft.world.level.block.Block> BARE = new java.util.HashSet<>();

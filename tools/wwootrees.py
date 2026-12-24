@@ -1,6 +1,6 @@
 # Dev server (rcon on): logs in a 3x3-chunk square at the nearest of each vanilla biome WWOO decorates, to see whether
 # its trees grow (format 120's marker soils, TectonicChunkGenerator.wwooMarks). Destroys nothing but turns every log
-# in the squares into oak logs: a test world only. python tools/wwootrees.py [biome ...]
+# in the squares into diamond blocks (into oak it missed the oaks): a test world only. python tools/wwootrees.py [biome ...]
 import re, socket, struct, sys, time
 s = socket.create_connection(("127.0.0.1", 25575), timeout=600)
 def send(body):
@@ -20,7 +20,7 @@ for bio in biomes:
     for dx in (-16, 0, 16):
         for dz in (-16, 0, 16):
             for t in range(60):  # wait for the chunk to be decorated
-                r = send(f"execute positioned {x + dx + 8} 0 {z + dz + 8} positioned over motion_blocking_no_leaves run fill ~-8 ~-25 ~-8 ~7 ~34 ~7 minecraft:oak_log replace #minecraft:logs")
+                r = send(f"execute positioned {x + dx + 8} 0 {z + dz + 8} positioned over motion_blocking_no_leaves run fill ~-8 ~-25 ~-8 ~7 ~34 ~7 minecraft:diamond_block replace #minecraft:logs")
                 if "not loaded" not in r and "position is not" not in r.lower(): break
                 time.sleep(1)
             n = re.search(r"filled (\d+)", r)

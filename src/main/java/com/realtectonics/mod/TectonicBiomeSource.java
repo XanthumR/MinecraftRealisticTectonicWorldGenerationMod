@@ -69,6 +69,7 @@ public final class TectonicBiomeSource extends BiomeSource {
     private final Map<Biome, Holder<net.minecraft.world.level.biome.Biome>> newer = new EnumMap<>(Biome.class);
     private final Holder<net.minecraft.world.level.biome.Biome> sulfur;
     private final java.util.Set<Holder<net.minecraft.world.level.biome.Biome>> ecotoneOnly = new java.util.HashSet<>(); // format 120: biomes no older climate class uses
+    private final java.util.Set<Holder<net.minecraft.world.level.biome.Biome>> stepOnly = new java.util.HashSet<>(); // format 155: the same
 
     public TectonicBiomeSource(HolderGetter<net.minecraft.world.level.biome.Biome> registry, String pack) {
         this.pack = AUTO.equals(pack) ? FabricLoader.getInstance().isModLoaded(BOP) ? BOP_VARIED : VANILLA : pack;
@@ -85,7 +86,8 @@ public final class TectonicBiomeSource extends BiomeSource {
         // feature's decoration seed, and an older world would get seams.
         java.util.Set<Holder<net.minecraft.world.level.biome.Biome>> before = new java.util.HashSet<>();
         for (Biome b : Biome.values()) if (b.ordinal() < Biome.FOREST_STEPPE.ordinal()) before.addAll(biomes.get(b));
-        for (Biome b : Biome.values()) if (b.ordinal() >= Biome.FOREST_STEPPE.ordinal()) for (var hb : biomes.get(b)) if (!before.contains(hb)) ecotoneOnly.add(hb);
+        for (Biome b : Biome.values()) if (b.ordinal() >= Biome.FOREST_STEPPE.ordinal()) for (var hb : biomes.get(b)) if (!before.contains(hb)) (b.ordinal() < Biome.TREE_SAVANNA.ordinal() ? ecotoneOnly : stepOnly).add(hb);
+        stepOnly.removeAll(ecotoneOnly);
         dripstone = registry.getOrThrow(ResourceKey.create(Registries.BIOME, Identifier.withDefaultNamespace("dripstone_caves")));
         lush = registry.getOrThrow(ResourceKey.create(Registries.BIOME, Identifier.withDefaultNamespace("lush_caves")));
         deepDark = registry.getOrThrow(ResourceKey.create(Registries.BIOME, Identifier.withDefaultNamespace("deep_dark")));
@@ -141,6 +143,16 @@ public final class TectonicBiomeSource extends BiomeSource {
             case WOODED_SAVANNA -> List.of(p + "lush_savanna", "minecraft:sparse_jungle", "minecraft:savanna"); // trees closing in over the grass
             case MIXED_FOREST -> List.of(p + "maple_woods", p + "seasonal_forest", "minecraft:taiga", "minecraft:forest"); // conifers among broadleaves
             case MEDITERRANEAN -> List.of(p + "mediterranean_forest", p + "shrubland", p + "mediterranean_forest", "minecraft:savanna"); // evergreen woods, maquis, dry grass
+            // Format 155: one biome a step, by its trees and grass colour as WWOO and Biomes O' Plenty make them (tools/stepbiomes.py)
+            case WOODLAND_EDGE -> List.of(p + "forested_field");
+            case PARKLAND -> List.of(p + "field");                               // the same grass, a third of the trees
+            case OPEN_TAIGA -> List.of(p + "fir_clearing");
+            case SNOWY_CLEARING -> List.of(p + "snowy_fir_clearing");
+            case SHRUB_TUNDRA -> List.of(p + "muskeg");
+            case DESERT_EDGE -> List.of(p + "lush_desert");
+            case DRY_SCRUB -> List.of(p + "scrubland");
+            case MAPLE_FOREST -> List.of(p + "maple_woods");
+            case DRY_WOODLAND -> List.of(p + "woodland");
             default -> List.of();
         };
     }
@@ -219,6 +231,13 @@ public final class TectonicBiomeSource extends BiomeSource {
             case FOREST_TUNDRA -> "taiga";
             case SEMI_DESERT -> "desert";
             case WOODED_SAVANNA, MEDITERRANEAN -> "savanna";
+            case TREE_SAVANNA -> "savanna_plateau";                   // format 155: with WWOO tropical woods in savanna grass, its green halfway between the two
+            case WOODLAND_EDGE, MAPLE_FOREST, DRY_WOODLAND -> "forest";
+            case PARKLAND, DRY_SCRUB -> "plains";
+            case OPEN_TAIGA -> "taiga";
+            case SNOWY_CLEARING -> "snowy_taiga";
+            case SHRUB_TUNDRA -> "snowy_plains";
+            case DESERT_EDGE -> "desert";
         };
     }
 
@@ -243,7 +262,7 @@ public final class TectonicBiomeSource extends BiomeSource {
     @Override
     protected Stream<Holder<net.minecraft.world.level.biome.Biome>> collectPossibleBiomes() {
         Terrain t = RealTectonics.terrainOrNull();
-        Stream<Holder<net.minecraft.world.level.biome.Biome>> surface = biomes.values().stream().flatMap(List::stream).filter(hb -> t != null && t.ecotones || !ecotoneOnly.contains(hb));
+        Stream<Holder<net.minecraft.world.level.biome.Biome>> surface = biomes.values().stream().flatMap(List::stream).filter(hb -> t != null && t.ecotones || !ecotoneOnly.contains(hb)).filter(hb -> t != null && t.largeStands || !stepOnly.contains(hb));
         // only from format 99: a new biome's features renumber every feature's decoration seed, so older worlds would get seams
         if (t != null && t.newBiomes) surface = Stream.concat(surface, Stream.concat(newer.values().stream(), Stream.ofNullable(sulfur)));
         return (t != null && t.undergroundBiomes ? Stream.concat(surface, Stream.of(dripstone, lush, deepDark)) : surface).distinct();
