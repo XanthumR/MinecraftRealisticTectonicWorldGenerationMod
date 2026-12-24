@@ -931,7 +931,7 @@ public final class TectonicChunkGenerator extends ChunkGenerator {
         if (scree(c, slope)) return ((c.fold() + c.ground()) & 3) == 0 ? SCREE_STONE : GRAVEL; // rubble under a wall, some of it boulders
         if ((slope >= CLIFF_STEP || c.cover() == Terrain.Cover.CLIFF && slope >= 2) && c.biome() != Biome.DESERT) return ROCK;
         if (c.cover() == Terrain.Cover.BANK) return switch (c.biome()) { // riverbanks: mud in the wet tropics, sand where dry, gravel in the cold
-            case RAINFOREST, TROPICAL_SEASONAL_FOREST, MANGROVE, SWAMP -> MUD;
+            case RAINFOREST, JUNGLE, TROPICAL_SEASONAL_FOREST, MANGROVE, SWAMP -> MUD;
             case DESERT, SAVANNA, STEPPE, GRASSLAND -> SAND_BANK;
             case TUNDRA, TAIGA, ICE_CAP, SNOWY_PEAKS, ROCKY_PEAKS -> GRAVEL;
             default -> (c.fold() & 2) == 0 ? SAND_BANK : GRAVEL; // a mix along temperate rivers
@@ -1120,6 +1120,21 @@ public final class TectonicChunkGenerator extends ChunkGenerator {
                     if (b.hasProperty(SnowyBlock.SNOWY)) level.setBlock(pos, b.setValue(SnowyBlock.SNOWY, true), 2);
                 }
             }
+    }
+
+    static final int TREE_LOWLAND = 70, TREE_SQUEEZE = 6; // y up to which WWOO's heights hold, and blocks of our land to one of its above that
+
+    /**
+     * Format 156: the ground's y as WWOO's height limits see it in jungle and savanna. It grows trees in bands made for its own
+     * low land, asking how far the surface stands over y 0: its giant jungle trees up to y 80 (y 135 of ours, 1,080 m),
+     * smaller ones to 140, savanna trees to 150, and nothing above. Ours reach far higher, so high jungles were bare meadows
+     * (a player's screenshot, seed 777 x -5359 z 5314, y 151). Real rainforest gives way to lower mountain forest near 1,000 m.
+     */
+    public static int treeHeight(WorldGenLevel level, ChunkGenerator generator, int x, int z, int y) {
+        if (y <= TREE_LOWLAND || !(generator instanceof TectonicChunkGenerator) || !RealTectonics.terrain().tallJungles) return y;
+        var biome = level.getBiome(new BlockPos(x, y, z));
+        return biome.is(net.minecraft.tags.BiomeTags.IS_JUNGLE) || biome.is(net.minecraft.world.level.biome.Biomes.SAVANNA)
+                ? TREE_LOWLAND + (y - TREE_LOWLAND) / TREE_SQUEEZE : y;
     }
 
     static final int MESA_OAKS = 5; // tries a chunk, as vanilla's own wooded badlands

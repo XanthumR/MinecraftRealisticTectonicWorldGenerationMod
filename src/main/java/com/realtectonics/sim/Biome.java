@@ -23,7 +23,9 @@ public enum Biome {
     FOREST_STEPPE(0x82aa4c), FOREST_TUNDRA(0x6e8c6e), SEMI_DESERT(0xc8be82), WOODED_SAVANNA(0x9aaa46), MIXED_FOREST(0x3c7040), MEDITERRANEAN(0x9a9a4a),
     // From format 155: the steps from one climate's vegetation to the next's, each between its neighbours in trees and grass colour (step).
     TREE_SAVANNA(0x9aa840), WOODLAND_EDGE(0x5a964a), PARKLAND(0x7aac52), OPEN_TAIGA(0x5a8a50), SNOWY_CLEARING(0x7c9a8c), SHRUB_TUNDRA(0x94966e),
-    DESERT_EDGE(0xdccc8c), DRY_SCRUB(0xb8b46e), MAPLE_FOREST(0x4a7a4a), DRY_WOODLAND(0x7a9a40);
+    DESERT_EDGE(0xdccc8c), DRY_SCRUB(0xb8b46e), MAPLE_FOREST(0x4a7a4a), DRY_WOODLAND(0x7a9a40),
+    // From format 156: the wet tropics' tall closed forest (wetTropics).
+    JUNGLE(0x1c7a24);
 
     public final int color;
 
@@ -50,6 +52,19 @@ public enum Biome {
             if (e != null) return e;
         }
         return b;
+    }
+
+    // Format 156: mm of rain a year the tall jungle needs where it rains all year, and mm more per unit of the rain's share in one half of the year past JUNGLE_EVEN from even
+    static final float JUNGLE_RAIN = 1100, JUNGLE_SEASON = 2400, JUNGLE_EVEN = 0.05f;
+
+    /**
+     * Format 156: which wet tropics grow tall jungle and which open jungle: the longer the dry season, the more rain tall forest
+     * needs to last through it (Köppen's monsoon climate). classify gave every place with a dry season open jungle, however
+     * wet, and the rest needed 1,800 mm, which our tropics seldom get: 1% of the land was jungle, 20% open (a player's report).
+     */
+    static Biome wetTropics(Biome b, float rain, float summer) {
+        if (b != RAINFOREST && b != TROPICAL_SEASONAL_FOREST) return b;
+        return rain > JUNGLE_RAIN + JUNGLE_SEASON * Math.max(0, Math.abs(summer - 0.5f) - JUNGLE_EVEN) ? JUNGLE : TROPICAL_SEASONAL_FOREST;
     }
 
     // Format 155: how far from a border its steps reach: share more or less rain, °C, share of the rain in the warm half (the dry season that parts jungle from savanna)

@@ -17,6 +17,10 @@
 - **Biomes change gradually**: walking from one climate to the next, the land goes over in steps instead of switching along a
   line: jungle, open jungle, savanna full of trees, savanna; forest, forest with clearings, fields with a few trees,
   grassland; desert, scrub, steppe. Best with Biomes O' Plenty (new worlds only).
+- **Real jungles**: the rainiest tropics grow tall jungle with big trees, opening into sparse jungle where it gets drier. It was
+  nearly all sparse jungle before (new worlds only).
+- **Trees on high jungle** with William Wythers' Overhauled Overworld, which left jungles above y 140 bare (new worlds only).
+- **Rivers reach their lakes**: some stopped a few blocks short of the lake the map shows them flowing into (new worlds only).
 - **Trees on wooded badlands** with William Wythers' Overhauled Overworld, which left our high plateaus bare (new worlds only).
 - **Faster world generation**: about 10% more chunks a second; the terrain is the same, in worlds you already have too.
 
