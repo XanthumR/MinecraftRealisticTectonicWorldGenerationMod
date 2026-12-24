@@ -67,6 +67,8 @@ public final class Terrain {
     static final int TALUS_PASSES = 60;
     static final float BROAD_TALUS_SLOPE = 1;        // format 138: blocks up per block across a cell before it sheds (45°): at 1.5 a one-cell crest stood as a lone cone, 20-80x as steep as real (the user: "slim and spiky")
     static final float BROAD_VALLEYS = 0.7f;         // format 138: times Valleys' relief kept: cliff-steep (4+ blocks a step) high ground 12% -> 6% on a Large x2 range
+    static final float GENTLE_VALLEYS = 0.45f, GENTLE_JAG = 8; // format 153: the same, and CREST_JAG, for mountainsides as steep as real ones (25-35°): median slope 42° -> 29° on a Large x2 planet (37° with the ridges below)
+    static final float ARETE = 0.7f, ARETE_FULL = 25, ARETE_MAX = 60; // format 153: times a crest's height over the land 16 blocks round added to it; blocks of that from which it is added whole; the most it can near
     static final float TALUS_MASSIF_RELIEF = 80, MASSIF_MEAN = 1.1f, RIDGE_CAP = 30; // format 19: smaller massif relief, centred; ridged detail capped in blocks
     static final int FOOTHILL_REACH = 3;          // cells: how far away a range still raises foothills
     static final float FOOTHILL_MAX = 24, FOOTHILL_SHARE = 0.2f; // blocks of foothill relief at most, and as a share of the range above
@@ -128,6 +130,7 @@ public final class Terrain {
     static final float TILT_HEIGHT = 80;    // blocks its crest stands over the land where the crust behind is fully stretched (1,200 m)
     static final float TILT_SCARP = 14;     // unzoomed blocks its scarp drops over: the one great fault's face
     static final float TILT_AHEAD = 2.5f;   // cells on from the crest where the stretching that tilts it is read: the basins it faces
+    static final float TILT_TRUE = 1.4f, TILT_FALSE = 2; // format 152: cells the trench distance changes per cell up to which a block stands whole; from which there is none
     static final float TILT_WANDER = 0.6f;  // cells the fault's trace bends either way of a smooth line
     static final float HORST_SPACING = 192; // format 75: unzoomed blocks from one fault block to the next across the trench's strike
     static final float TALL_HORST = 40;     // format 76: blocks a fault block stands where the crust is stretched the most (600 m); HORST where it is barely
@@ -417,6 +420,8 @@ public final class Terrain {
     private final boolean softBars;       // barrier islands slope up out of the sea and dive under at their ends: format 148
     private final boolean rareDeepDark;   // the deep dark in patches widening with depth, as common as vanilla's: format 149
     private final boolean wornSpurs;      // a thin ridge between two rivers worn down to a rounded spur: format 150
+    private final boolean trueTilts;      // no tilted blocks at the edge of the mapped trench distance, where they stood as thin walls: format 152
+    private final boolean gentleSlopes;   // side valleys 0.45x instead of 0.7x, crests less jagged, the strongest drawn up into sharp ridges: format 153
     private final boolean outletBanks;    // a lake's shore ring leaves the banks of a river running out below it: format 147
     private final boolean ruggedRock;     // hard rock (collision belts, arcs) keeps steep ridges however low it stands: format 122
     private final boolean jaggedCrests;   // high crests broken into many summits and cols: format 123
@@ -631,6 +636,8 @@ public final class Terrain {
         softBars = data.format >= 148;
         rareDeepDark = data.format >= 149;
         wornSpurs = data.format >= 150;
+        trueTilts = data.format >= 152;
+        gentleSlopes = data.format >= 153;
         ruggedRock = data.format >= 122;
         jaggedCrests = data.format >= 123;
         bareCrests = data.format >= 124;
@@ -1922,7 +1929,7 @@ public final class Terrain {
         // Massifs: a range is many peaks, spurs and deep valleys, not one dome. Ridged relief at the 128-512 block
         // scale, growing with height, so plains stay calm and the highest ranges are cut the deepest.
         float ridgeline = 0;
-        if (valleyGrid != null) natural += (broadMassifs ? BROAD_VALLEYS : 1) * valleyGrid.at(x, z); // format 100: the massifs as the water cut them
+        if (valleyGrid != null) natural += (gentleSlopes ? GENTLE_VALLEYS : broadMassifs ? BROAD_VALLEYS : 1) * valleyGrid.at(x, z); // format 100: the massifs as the water cut them
         else if (massifs && Math.min(room, natural - SEA_Y) > 20) {
             ridgeline = ridgeline(x, z);
             float high = Math.min(room, natural - SEA_Y), relief = Math.min(talus ? TALUS_MASSIF_RELIEF : MASSIF_RELIEF, MASSIF_SHARE * high) * smoothstep((high - 20) / 60);
@@ -2263,6 +2270,9 @@ public final class Terrain {
         float onLand = smoothstep((natural - SEA_Y - 2) / 8) * (1 - smoothstep(cubic(lakes, u, v) / 0.3f));
         float up = Math.min(back, 1) * (1 - smoothstep((dist - TILT_CREST) / scarp)); // up the back, then over the scarp
         float peaks = 0.65f + 0.7f * (fine(x, z, 128, 84) + 0.5f * fine(x, z, 64, 85)); // summits and passes along the crest
+        // The distance is only mapped behind trenches and falls from ~14 cells to 0 over a few cells at the map's edge: a crest
+        // on that fall stands nowhere near 6.5 cells from a trench, squeezed to a thin wall.
+        if (trueTilts) up *= 1 - smoothstep((len - TILT_TRUE) / (TILT_FALSE - TILT_TRUE));
         return TILT_HEIGHT * Math.min(1, 2 * stretch) * up * along * onLand * Math.max(0.3f, peaks);
     }
 
@@ -3051,16 +3061,21 @@ public final class Terrain {
      * Crests are where the valleys' relief stands over its mean 16 blocks round; there 32- and 16-block noise raises
      * summits and lowers cols, fading in from 60 blocks over the sea. Not over lakes. A narrower band (8 blocks round,
      * 16-block noise) raised the crest line alone and stood it up as a comb of thin teeth (the user: "why these ridges are spiky").
+     * From format 153 the noise is gentler and the strongest crests are drawn up by their own height over the land round
+     * (aretes, where glaciers bite into a ridge from both sides): rock ridges over gentle, snowy valleys.
      */
     private float crest(double x, double z, double u, double v, float natural) {
         float above = natural - SEA_Y;
         if (above < CREST_ABOVE) return 0;
         double e = CREST_REACH;
         float around = 0.25f * (valleyGrid.at(x + e, z) + valleyGrid.at(x - e, z) + valleyGrid.at(x, z + e) + valleyGrid.at(x, z - e));
-        float crest = smoothstep((valleyGrid.at(x, z) - around) / CREST_SHARP);
+        float over = valleyGrid.at(x, z) - around, crest = smoothstep(over / CREST_SHARP);
         if (crest <= 0) return 0;
-        float share = crest * smoothstep((above - CREST_ABOVE) / CREST_ABOVE) * (1 - smoothstep(cubic(lakes, u, v) / 0.3f));
-        return share * CREST_JAG * (fine(x, z, 32, 150) + 0.5f * fine(x, z, 16, 151));
+        float share = smoothstep((above - CREST_ABOVE) / CREST_ABOVE) * (1 - smoothstep(cubic(lakes, u, v) / 0.3f));
+        float jag = fine(x, z, 32, 150) + 0.5f * fine(x, z, 16, 151);
+        if (!gentleSlopes) return crest * share * CREST_JAG * jag;
+        float arete = ARETE * over * Math.min(1, over / ARETE_FULL);
+        return share * (crest * GENTLE_JAG * jag + arete / (1 + arete / ARETE_MAX));
     }
 
     private void canyons() {
