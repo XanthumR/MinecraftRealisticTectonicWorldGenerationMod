@@ -1023,6 +1023,7 @@ public final class TectonicChunkGenerator extends NoiseBasedChunkGenerator {
             COLD_SOIL = {null, COARSE_DIRT, COARSE_DIRT, COARSE_DIRT, COARSE_DIRT, null},
             GRANITE_BED = {null, null, null, null, null, Blocks.GRANITE.defaultBlockState()},
             BASALT_BED = {null, null, null, null, null, Blocks.SMOOTH_BASALT.defaultBlockState()};
+    private static final float UPLAND_BARE = 0.3f;   // Terrain.patch above which a dry upland's thin soil is coarse dirt, the only ground WWOO's trees there root in (0.1 grew a closed wood)
     private static final float COARSE_PATCH = -0.4f; // Terrain.patch above which grove and snowy taiga soil is coarse: most of it
 
     /** Format 125: whether water beside column i stands as high as its ground: the bank's wet edge. */
@@ -1056,6 +1057,7 @@ public final class TectonicChunkGenerator extends NoiseBasedChunkGenerator {
      * into coarse dirt and tufts of grass, and the steppe beyond it grows sandy bare patches.
      */
     private static Surface dryEdge(Surface s, Terrain.Column c, int x, int z) {
+        if (c.biome() == Biome.UPLAND_SAVANNA) return s == GRASS && RealTectonics.terrain().patch(x, z) > UPLAND_BARE ? COARSE : s; // WWOO's trees root there only
         boolean desert = c.biome() == Biome.DESERT, steppe = c.biome() == Biome.STEPPE || c.biome() == Biome.GRASSLAND || c.biome() == Biome.SEMI_DESERT || c.biome() == Biome.DESERT_EDGE || c.biome() == Biome.DRY_SCRUB; // semi-desert (formats 120, 155): sandy patches in its scrub
         if (!(desert && s == SAND || steppe && s == GRASS)) return s;
         Terrain terrain = RealTectonics.terrain();

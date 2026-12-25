@@ -70,6 +70,7 @@ public final class TectonicBiomeSource extends BiomeSource {
     private final Holder<net.minecraft.world.level.biome.Biome> sulfur;
     private final java.util.Set<Holder<net.minecraft.world.level.biome.Biome>> ecotoneOnly = new java.util.HashSet<>(); // format 120: biomes no older climate class uses
     private final java.util.Set<Holder<net.minecraft.world.level.biome.Biome>> stepOnly = new java.util.HashSet<>(); // format 155: the same
+    private final java.util.Set<Holder<net.minecraft.world.level.biome.Biome>> uplandOnly = new java.util.HashSet<>(); // format 158: the same
 
     public TectonicBiomeSource(HolderGetter<net.minecraft.world.level.biome.Biome> registry, String pack) {
         this.pack = AUTO.equals(pack) ? ModList.get().isLoaded(BOP) ? BOP_VARIED : VANILLA : pack;
@@ -86,8 +87,10 @@ public final class TectonicBiomeSource extends BiomeSource {
         // feature's decoration seed, and an older world would get seams.
         java.util.Set<Holder<net.minecraft.world.level.biome.Biome>> before = new java.util.HashSet<>();
         for (Biome b : Biome.values()) if (b.ordinal() < Biome.FOREST_STEPPE.ordinal()) before.addAll(biomes.get(b));
-        for (Biome b : Biome.values()) if (b.ordinal() >= Biome.FOREST_STEPPE.ordinal()) for (var hb : biomes.get(b)) if (!before.contains(hb)) (b.ordinal() < Biome.TREE_SAVANNA.ordinal() ? ecotoneOnly : stepOnly).add(hb);
+        for (Biome b : Biome.values()) if (b.ordinal() >= Biome.FOREST_STEPPE.ordinal()) for (var hb : biomes.get(b)) if (!before.contains(hb)) (b.ordinal() < Biome.TREE_SAVANNA.ordinal() ? ecotoneOnly : b.ordinal() < Biome.UPLAND_SAVANNA.ordinal() ? stepOnly : uplandOnly).add(hb);
         stepOnly.removeAll(ecotoneOnly);
+        uplandOnly.removeAll(ecotoneOnly);
+        uplandOnly.removeAll(stepOnly);
         dripstone = registry.getOrThrow(ResourceKey.create(Registries.BIOME, ResourceLocation.withDefaultNamespace("dripstone_caves")));
         lush = registry.getOrThrow(ResourceKey.create(Registries.BIOME, ResourceLocation.withDefaultNamespace("lush_caves")));
         deepDark = registry.getOrThrow(ResourceKey.create(Registries.BIOME, ResourceLocation.withDefaultNamespace("deep_dark")));
@@ -144,6 +147,8 @@ public final class TectonicBiomeSource extends BiomeSource {
             case MAPLE_FOREST -> List.of(p + "maple_woods");
             case DRY_WOODLAND -> List.of(p + "woodland");
             case JUNGLE -> List.of(v, p + "rainforest", v);                      // format 156: mostly the jungle of giant trees
+            case UPLAND_SAVANNA -> List.of(v);
+            case UPLAND_HEATH -> List.of(p + "highland", p + "moor");            // format 158
             default -> List.of();
         };
     }
@@ -163,7 +168,7 @@ public final class TectonicBiomeSource extends BiomeSource {
             case GRASSLAND -> "grassland";
             case TEMPERATE_FOREST -> "woodland";                      // mixed broadleaf woods
             case DARK_FOREST -> "old_growth_woodland";
-            case WINDSWEPT_HILLS -> "highland";                       // moorland hills
+            case WINDSWEPT_HILLS, UPLAND_HEATH -> "highland";                       // moorland hills
             case STONY_SHORE -> "gravel_beach";
             case OASIS -> "tropics";                                  // palms, the nearest BOP has to date palms
             default -> null;
@@ -229,6 +234,8 @@ public final class TectonicBiomeSource extends BiomeSource {
             case SNOWY_CLEARING -> "snowy_taiga";
             case SHRUB_TUNDRA -> "snowy_plains";
             case DESERT_EDGE -> "desert";
+            case UPLAND_SAVANNA -> "windswept_savanna";
+            case UPLAND_HEATH -> ModList.get().isLoaded("wwoo") ? "plains" : "windswept_hills"; // WWOO's windswept hills are bare volcanic waste
         };
     }
 
@@ -253,7 +260,7 @@ public final class TectonicBiomeSource extends BiomeSource {
     @Override
     protected Stream<Holder<net.minecraft.world.level.biome.Biome>> collectPossibleBiomes() {
         Terrain t = RealTectonics.terrainOrNull();
-        Stream<Holder<net.minecraft.world.level.biome.Biome>> surface = biomes.values().stream().flatMap(List::stream).filter(hb -> t != null && t.ecotones || !ecotoneOnly.contains(hb)).filter(hb -> t != null && t.largeStands || !stepOnly.contains(hb));
+        Stream<Holder<net.minecraft.world.level.biome.Biome>> surface = biomes.values().stream().flatMap(List::stream).filter(hb -> t != null && t.ecotones || !ecotoneOnly.contains(hb)).filter(hb -> t != null && t.largeStands || !stepOnly.contains(hb)).filter(hb -> t != null && t.dryUplands || !uplandOnly.contains(hb));
         // only from format 99: a new biome's features renumber every feature's decoration seed, so older worlds would get seams
         if (t != null && t.newBiomes) surface = Stream.concat(surface, Stream.concat(newer.values().stream(), Stream.ofNullable(sulfur)));
         return (t != null && t.undergroundBiomes ? Stream.concat(surface, Stream.of(dripstone, lush, deepDark)) : surface).distinct();
