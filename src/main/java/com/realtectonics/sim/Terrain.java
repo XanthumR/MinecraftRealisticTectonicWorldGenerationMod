@@ -425,6 +425,7 @@ public final class Terrain {
     private final boolean fadingBelts;    // every border between two climates fades through stands of one in the other (stands): format 154
     public final boolean largeStands;     // those stands twice as wide with smooth edges, and ordered steps between climates (Biome.step) instead of mixed biomes: format 155
     public final boolean tallJungles;     // the wet tropics tall jungle, opening out as the rain thins or the dry season lengthens (Biome.wetTropics): format 156
+    public final boolean dryUplands;      // dry high ground grows its own climate's vegetation (Biome.upland), not windswept hills everywhere: format 158
     private final boolean lakeArms;       // rivers run on through a lake's narrow arms, which hold no lake water, to the lake: format 157
     private final boolean outletBanks;    // a lake's shore ring leaves the banks of a river running out below it: format 147
     private final boolean ruggedRock;     // hard rock (collision belts, arcs) keeps steep ridges however low it stands: format 122
@@ -646,6 +647,7 @@ public final class Terrain {
         largeStands = data.format >= 155;
         tallJungles = data.format >= 156;
         lakeArms = data.format >= 157;
+        dryUplands = data.format >= 158;
         ruggedRock = data.format >= 122;
         jaggedCrests = data.format >= 123;
         bareCrests = data.format >= 124;
@@ -4192,9 +4194,9 @@ public final class Terrain {
         if (b == Biome.SNOWY_PEAKS) return metres > JAGGED_METRES && t < -6 ? Biome.JAGGED_PEAKS : b;
         if (b == Biome.ROCKY_PEAKS) return b;
         if (t < -2) return Biome.SNOWY_SLOPES;
-        if (t < 4) return rain >= 400 ? Biome.GROVE : Biome.WINDSWEPT_HILLS;
+        if (t < 4) return rain >= 400 ? Biome.GROVE : dryUplands ? Biome.upland(b) : Biome.WINDSWEPT_HILLS;
         if (t < 12 && metres > MEADOW_METRES && rain >= 350 && noise(x, z, 256, 54) > -0.3f) return Biome.MEADOW;
-        if (rain < 600) return mesaWoods && bilinear(sediment, warpU(x, z), warpV(x, z)) > 0.5f ? Biome.WOODED_BADLANDS : Biome.WINDSWEPT_HILLS; // from format 117 a dry plateau's top is pinyon-juniper woodland (Mesa Verde), not bare windswept upland
+        if (rain < 600) return mesaWoods && bilinear(sediment, warpU(x, z), warpV(x, z)) > 0.5f ? Biome.WOODED_BADLANDS : dryUplands ? Biome.upland(b) : Biome.WINDSWEPT_HILLS; // from format 117 a dry plateau's top is pinyon-juniper woodland (Mesa Verde), not bare windswept upland
         return b;
     }
 
