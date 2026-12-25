@@ -970,7 +970,12 @@ public final class TectonicChunkGenerator extends NoiseBasedChunkGenerator {
      */
     private static Surface moddedGround(ChunkAccess chunk, Surface s, Terrain.Column c, int x, int z) {
         if (s != GRASS && s != BEACH) return s;
-        var key = chunk.getNoiseBiome(QuartPos.fromBlock(x), QuartPos.fromBlock(c.ground()), QuartPos.fromBlock(z)).unwrapKey();
+        return moddedGround(chunk.getNoiseBiome(QuartPos.fromBlock(x), QuartPos.fromBlock(c.ground()), QuartPos.fromBlock(z)), s, x, z);
+    }
+
+    private static Surface moddedGround(Holder<net.minecraft.world.level.biome.Biome> biome, Surface s, int x, int z) {
+        if (s != GRASS && s != BEACH) return s;
+        var key = biome.unwrapKey();
         if (key.isEmpty() || !key.get().location().getNamespace().equals("biomesoplenty")) return s;
         float patch = RealTectonics.terrain().patch(x, z);
         return switch (key.get().location().getPath()) {
@@ -1170,6 +1175,30 @@ public final class TectonicChunkGenerator extends NoiseBasedChunkGenerator {
 
     private static boolean frozen(Biome b) {
         return b == Biome.FROZEN_OCEAN || b == Biome.DEEP_FROZEN_OCEAN || b == Biome.FROZEN_RIVER;
+    }
+
+    static final BlockState PLAIN_TOP = Blocks.GRASS_BLOCK.defaultBlockState();
+
+    /**
+     * What `fill` lays at the top of a column, for far-off land (DistantGround): the biome's ground, bare rock and snow by
+     * steepness, water, ice and lava, without the small patches (ores, gossans, magma, mud rims).
+     */
+    static BlockState distantBlock(Terrain terrain, Terrain.Column c, Holder<net.minecraft.world.level.biome.Biome> biome, int x, int y, int z) {
+        if (y > c.ground()) return y <= c.water() ? y == c.water() && frozen(terrain, c, x, z) ? ICE : WATER : y <= c.lava() ? LAVA
+                : y <= c.ice() ? terrain.firn && c.cover() != Terrain.Cover.BARE_ICE && c.cover() != Terrain.Cover.MORAINE ? SNOW_BLOCK : PACKED_ICE : AIR;
+        if (y < c.ground()) return y < c.ground() - 4 ? rock(c, y) : DIRT;
+        Terrain.Column east = DistantGround.column(terrain, x + 1, z), south = DistantGround.column(terrain, x, z + 1);
+        int slope = Math.max(Math.abs(c.ground() - landTop(east)), Math.abs(c.ground() - landTop(south)));
+        boolean wet = c.water() >= c.ground();
+        Surface s = surface(c, slope, wet);
+        if (s == GRAVEL && terrain.noGravel) s = wet ? BEACH : scree(c, slope) ? ROCK : surface(new Terrain.Column(c.ground(), c.water(), c.lava(), c.ice(),
+                c.biome(), c.fold(), c.volcanic(), c.rock(), Terrain.Cover.NONE), slope, wet);
+        if (!wet && terrain.gentleShores) s = dryEdge(s, c, x, z);
+        if (!wet) s = moddedGround(biome, s, x, z);
+        if (!wet && !scree(c, slope) && alpine(c.biome()) && !snowStays(slope, landTop(south) > c.ground(), terrain.patch(x, z))) s = ROCK;
+        if (s.top == null) return rock(c, y);
+        // a snow layer is thinner than a block of far-off land: the block under it is drawn as snow
+        return !wet && !warmGround(s) && (terrain.snowLine ? terrain.snowTemperature(x, z, c.ground()) < 0 : s.snowLayer) ? SNOW_BLOCK : s.top;
     }
 
     /** The surface was built along with the terrain in fillFromNoise. */

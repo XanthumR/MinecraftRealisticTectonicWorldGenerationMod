@@ -38,6 +38,8 @@ public final class RealTectonics {
 
     private static final DeferredRegister<MapCodec<? extends ChunkGenerator>> GENERATORS = DeferredRegister.create(Registries.CHUNK_GENERATOR, MODID);
     private static final DeferredRegister<MapCodec<? extends BiomeSource>> BIOME_SOURCES = DeferredRegister.create(Registries.BIOME_SOURCE, MODID);
+    private static final DeferredRegister<MapCodec<? extends net.minecraft.world.level.levelgen.DensityFunction>> DENSITIES = DeferredRegister.create(Registries.DENSITY_FUNCTION_TYPE, MODID);
+    private static final DeferredRegister<MapCodec<? extends net.minecraft.world.level.levelgen.SurfaceRules.RuleSource>> SURFACE_RULES = DeferredRegister.create(Registries.MATERIAL_RULE, MODID);
     private static final DeferredRegister.Items ITEMS = DeferredRegister.createItems(MODID);
     private static final java.util.function.Supplier<GeologistHammer> HAMMER = ITEMS.register("geologist_hammer", () -> new GeologistHammer(new net.minecraft.world.item.Item.Properties().stacksTo(1)));
     private static final DeferredRegister<net.minecraft.core.particles.ParticleType<?>> PARTICLES = DeferredRegister.create(Registries.PARTICLE_TYPE, MODID);
@@ -48,6 +50,8 @@ public final class RealTectonics {
     static {
         GENERATORS.register("planet", () -> TectonicChunkGenerator.CODEC);
         BIOME_SOURCES.register("planet", () -> TectonicBiomeSource.CODEC);
+        DENSITIES.register("ground", () -> DistantGround.Density.MAP_CODEC);
+        SURFACE_RULES.register("ground", () -> DistantGround.Rule.MAP_CODEC);
     }
 
     // ponytail: one planet per running server; fine for single-player and dedicated servers
@@ -67,6 +71,8 @@ public final class RealTectonics {
     public RealTectonics(IEventBus modBus) {
         GENERATORS.register(modBus);
         BIOME_SOURCES.register(modBus);
+        DENSITIES.register(modBus);
+        SURFACE_RULES.register(modBus);
         PARTICLES.register(modBus);
         ITEMS.register(modBus);
         modBus.addListener((net.neoforged.neoforge.event.BuildCreativeModeTabContentsEvent e) -> {

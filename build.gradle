@@ -16,7 +16,7 @@ dependencies {
     // Immersive Portals (immersive-portals-neoforge 6.0.7 + cloth-config) is optional: walking off the east edge brings you in
     // from the west. Not a dev dependency: it crashes with run/mods' Sodium 0.8 (needs Sodium 0.6.13, Iris 1.8.12).
     // Faster rendering, and far-off terrain drawn as low-detail LODs: the planet's ranges on the horizon.
-    runtimeOnly 'maven.modrinth:distanthorizons:3.4.0-1.21.1'
+    runtimeOnly 'maven.modrinth:distanthorizons:3.5.0-1.21.1'
     // Biomes O' Plenty for dev runs: new worlds pick its realistic biomes (TectonicBiomeSource "biomesoplenty" pack).
     // runtimeOnly 'maven.modrinth:streams-reflowing:vbJ5meb8' // 2.15.2: extra streams carved over our terrain; vanillaWaterFlow=false in its config. Off: ~a fifth of generation time
     runtimeOnly 'maven.modrinth:biomes-o-plenty:BtZKRp69' // version ids: the version numbers are shared with the Forge builds

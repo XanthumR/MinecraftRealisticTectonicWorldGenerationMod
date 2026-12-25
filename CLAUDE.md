@@ -77,6 +77,10 @@ gameplay** and play-tests in the client themselves.
     `Terrain.variety` in ~340-block patches (`varied()`). The preset says `"pack": "auto"` (= varied when BOP is loaded), saved resolved at world creation; worlds without the field stay
     vanilla. Biome mods register into vanilla's multi-noise source, which ours replaces, so they appear only through this table.
   - `RealTectonics`: loads or saves `planet.bin` in the world folder.
+  - `DistantGround`: our land for mods that read the noise settings instead of asking the generator (`noise_settings/planet.json`:
+    `final_density` and `surface_rule` are both `realtectonics:ground`): Distant Horizons' Surface mode, which saw the planet as sea.
+    From `coarseColumn`, no rockfall; `TectonicChunkGenerator.distantBlock` picks the block. Normal chunks read neither (carvers get
+    plain grass), so no format flag; **a new kind of surface shows there only if `distantBlock` knows it**.
   - `Eruptions`: real-time eruptions at `Terrain.activeVents()` (not world generation, no format flag; gamerule `realtectonicsEruptions`,
     `/tectonic erupt`): the crater's rim measured along 16 rays sizes everything; rivers start at the rim's lowest points and never step back
     inside it (they ran back into the crater), fill-and-spill over hollows (`spillPath`), cool to basalt in batches. Camera shake is the
