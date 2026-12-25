@@ -25,6 +25,9 @@
 - **Rivers reach their lakes**: some stopped a few blocks short of the lake the map shows them flowing into (new worlds only).
 - **Trees on wooded badlands** with William Wythers' Overhauled Overworld, which left our high plateaus bare (new worlds only).
 - **Faster world generation**: about 10% more chunks a second; the terrain is the same, in worlds you already have too.
+- **Distant Horizons' fast "Surface" mode** draws our land: its coasts, mountains, rivers and trees instead of a sea with
+  nothing in it. Works in worlds you already have; far land it saved as sea stays so until its full chunks load, or until you
+  delete that world's Distant Horizons data.
 
 ## 0.1.7 (2026-12-22)
 

@@ -78,6 +78,12 @@ gameplay** and play-tests in the client themselves.
     vanilla. Biome mods register into vanilla's multi-noise source, which ours replaces, so they appear only through this table.
   - `RealTectonics` (Fabric `ModInitializer`): registers the generator and biome source, loads or saves `planet.bin`
     on `SERVER_STARTING`, keeps players off the poles. `MapTeleport`: the map's teleport packet (Fabric networking).
+  - `DistantGround`: our land for mods that read the noise settings instead of asking the generator (`noise_settings/planet.json`:
+    `final_density` and `surface_rule` are both `realtectonics:ground`): Distant Horizons' Surface mode, which saw the planet as sea.
+    From `coarseColumn`, no rockfall; `TectonicChunkGenerator.distantBlock` picks the block. Normal chunks read neither (carvers get
+    plain grass), so no format flag; **a new kind of surface shows there only if `distantBlock` knows it**.
+    On Fabric mods look for a `NoiseBasedChunkGenerator`, final in 26.2, so `realtectonics.classtweaker` opens it for ours to extend; `carver`, a plain one,
+    still carves: ravines draw a random number per block of `getGenDepth`, and would have moved in worlds already played.
   - `Eruptions`: real-time eruptions at `Terrain.activeVents()` (not world generation, no format flag; gamerule `realtectonics:eruptions`
     (26.x ids are lowercase; main's is `realtectonicsEruptions`), `/tectonic erupt`): the crater's rim measured along 16 rays sizes everything;
     rivers start at the rim's lowest points and never step back inside it (they ran back into the crater), fill-and-spill over hollows

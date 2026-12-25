@@ -50,6 +50,7 @@ dependencies {
 
 // After dependencies: the client run lists clientMods' files.
 loom {
+    accessWidenerPath = file('src/main/resources/realtectonics.classtweaker')
     runs {
         client {
             // ZGC: G1's pauses (up to ~36 ms while chunks generate nonstop) were the microstutters; ZGC's stay under 1 ms (tools/stutter.jsh).

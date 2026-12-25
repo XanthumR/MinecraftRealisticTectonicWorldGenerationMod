@@ -61,12 +61,13 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Builds terrain columns straight from the simulated planet. A vanilla noise generator inside it only carves
- * caves and ravines and spawns the first animals; its settings (data/realtectonics/worldgen/noise_settings/planet.json)
+ * Builds terrain columns straight from the simulated planet. Extends the noise generator (final in vanilla, opened in
+ * realtectonics.classtweaker) to keep vanilla's carvers (caves, ravines) and first animals, and so that mods find our
+ * noise settings (DistantGround); those settings (data/realtectonics/worldgen/noise_settings/planet.json)
  * have sea_level -64 so those caves stay dry, and applyCarvers seals caves away from surface water.
  * The real sea level comes from getSeaLevel().
  */
-public final class TectonicChunkGenerator extends ChunkGenerator {
+public final class TectonicChunkGenerator extends NoiseBasedChunkGenerator {
     /** Saved in the world's generator data, like a superflat world's layers. */
     public static final Codec<PlanetSettings> PLANET_CODEC = RecordCodecBuilder.create(i -> i.group(
             Codec.INT.validate(w -> w >= 256 && w <= 4096 && w % 256 == 0 ? DataResult.success(w) : DataResult.error(() -> "Planet width must be a multiple of 256 between 256 and 4096: " + w))
@@ -90,7 +91,7 @@ public final class TectonicChunkGenerator extends ChunkGenerator {
 
     public static final MapCodec<TectonicChunkGenerator> CODEC = RecordCodecBuilder.mapCodec(i -> i.group(
             BiomeSource.CODEC.fieldOf("biome_source").forGetter(ChunkGenerator::getBiomeSource),
-            NoiseGeneratorSettings.CODEC.fieldOf("settings").forGetter(g -> g.settings),
+            NoiseGeneratorSettings.CODEC.fieldOf("settings").forGetter(NoiseBasedChunkGenerator::generatorSettings),
             PLANET_CODEC.optionalFieldOf("planet", PlanetSettings.DEFAULT).forGetter(TectonicChunkGenerator::planet)
     ).apply(i, TectonicChunkGenerator::new));
 
@@ -192,16 +193,20 @@ public final class TectonicChunkGenerator extends ChunkGenerator {
     static final float ORE_KEEP = 0.35f;
 
     private final PlanetSettings planet;
-    private final Holder<NoiseGeneratorSettings> settings;
-    private final NoiseBasedChunkGenerator vanilla; // caves, ravines and first animals; it is final, so held rather than extended
+    // Carves for us: a ravine draws a random number per block of the generator's height, and this one's 384 instead of our own
+    // keeps ravines where Fabric worlds have always had them
+    private final NoiseBasedChunkGenerator carver;
     private volatile Caves caves;           // noise caves for the world's RandomState below (format 59)
     private volatile RandomState cavesFor;
 
     public TectonicChunkGenerator(BiomeSource biomes, Holder<NoiseGeneratorSettings> settings, PlanetSettings planet) {
-        super(biomes, TectonicChunkGenerator::decoration);
+        super(biomes, settings);
         this.planet = planet;
-        this.settings = settings;
-        this.vanilla = new NoiseBasedChunkGenerator(biomes, settings);
+        this.carver = new NoiseBasedChunkGenerator(biomes, settings);
+        generationSettingsGetter = TectonicChunkGenerator::decoration; // made writable in realtectonics.classtweaker
+        // vanilla's own list, but of our decoration: a feature not in it (our copies of WWOO's marker disks) crashes the chunk
+        featuresPerStep = com.google.common.base.Suppliers.memoize(() -> net.minecraft.world.level.biome.FeatureSorter.buildFeaturesPerStep(
+                List.copyOf(biomes.possibleBiomes()), b -> decoration(b).features(), true));
     }
 
     /**
@@ -305,7 +310,7 @@ public final class TectonicChunkGenerator extends ChunkGenerator {
     }
 
     public TectonicChunkGenerator withPlanet(PlanetSettings planet) {
-        return new TectonicChunkGenerator(getBiomeSource(), settings, planet);
+        return new TectonicChunkGenerator(getBiomeSource(), generatorSettings(), planet);
     }
 
     @Override
@@ -707,7 +712,7 @@ public final class TectonicChunkGenerator extends ChunkGenerator {
         Terrain.Column[] cols = filled.cols;
         if (filled.ceilings != null && chunk instanceof net.minecraft.world.level.chunk.ProtoChunk proto)
             proto.getOrCreateCarvingMask().setAdditionalMask(uncarved(chunk, cols, filled.ceilings));
-        vanilla.applyCarvers(region, seed, random, biomes, structures, chunk);
+        carver.applyCarvers(region, seed, random, biomes, structures, chunk);
         if (filled.ceilings == null) sealCavesFromWater(chunk, cols);
         alcoves(chunk, cols); // after the sealing, which would close a cave beside the water it is meant to open onto
         if (RealTectonics.terrain().newBiomes && sulfurRock().length > 0) lineSulfurCaves(chunk, cols, sulfurRock());
@@ -733,11 +738,6 @@ public final class TectonicChunkGenerator extends ChunkGenerator {
 
     private static int roofBottom(ChunkAccess chunk, int ceiling) {
         return Math.max(ceiling + 1, chunk.getMinY() + 1);
-    }
-
-    @Override
-    public void spawnOriginalMobs(WorldGenRegion region) {
-        vanilla.spawnOriginalMobs(region);
     }
 
     /** The highest block here that can touch water or lava in this column or beside it; with sealBottom, the span kept closed. */
@@ -1032,7 +1032,12 @@ public final class TectonicChunkGenerator extends ChunkGenerator {
      */
     private static Surface moddedGround(ChunkAccess chunk, Surface s, Terrain.Column c, int x, int z) {
         if (s != GRASS && s != BEACH) return s;
-        var key = chunk.getNoiseBiome(QuartPos.fromBlock(x), QuartPos.fromBlock(c.ground()), QuartPos.fromBlock(z)).unwrapKey();
+        return moddedGround(chunk.getNoiseBiome(QuartPos.fromBlock(x), QuartPos.fromBlock(c.ground()), QuartPos.fromBlock(z)), s, x, z);
+    }
+
+    private static Surface moddedGround(Holder<net.minecraft.world.level.biome.Biome> biome, Surface s, int x, int z) {
+        if (s != GRASS && s != BEACH) return s;
+        var key = biome.unwrapKey();
         if (key.isEmpty() || !key.get().identifier().getNamespace().equals("biomesoplenty")) return s;
         float patch = RealTectonics.terrain().patch(x, z);
         return switch (key.get().identifier().getPath()) {
@@ -1236,6 +1241,30 @@ public final class TectonicChunkGenerator extends ChunkGenerator {
 
     private static boolean frozen(Biome b) {
         return b == Biome.FROZEN_OCEAN || b == Biome.DEEP_FROZEN_OCEAN || b == Biome.FROZEN_RIVER;
+    }
+
+    static final BlockState PLAIN_TOP = Blocks.GRASS_BLOCK.defaultBlockState();
+
+    /**
+     * What `fill` lays at the top of a column, for far-off land (DistantGround): the biome's ground, bare rock and snow by
+     * steepness, water, ice and lava, without the small patches (ores, gossans, magma, mud rims).
+     */
+    static BlockState distantBlock(Terrain terrain, Terrain.Column c, Holder<net.minecraft.world.level.biome.Biome> biome, int x, int y, int z) {
+        if (y > c.ground()) return y <= c.water() ? y == c.water() && frozen(terrain, c, x, z) ? ICE : WATER : y <= c.lava() ? LAVA
+                : y <= c.ice() ? terrain.firn && c.cover() != Terrain.Cover.BARE_ICE && c.cover() != Terrain.Cover.MORAINE ? SNOW_BLOCK : PACKED_ICE : AIR;
+        if (y < c.ground()) return y < c.ground() - 4 ? rock(c, y) : DIRT;
+        Terrain.Column east = DistantGround.column(terrain, x + 1, z), south = DistantGround.column(terrain, x, z + 1);
+        int slope = Math.max(Math.abs(c.ground() - landTop(east)), Math.abs(c.ground() - landTop(south)));
+        boolean wet = c.water() >= c.ground();
+        Surface s = surface(c, slope, wet);
+        if (s == GRAVEL && terrain.noGravel) s = wet ? BEACH : scree(c, slope) ? ROCK : surface(new Terrain.Column(c.ground(), c.water(), c.lava(), c.ice(),
+                c.biome(), c.fold(), c.volcanic(), c.rock(), Terrain.Cover.NONE), slope, wet);
+        if (!wet && terrain.gentleShores) s = dryEdge(s, c, x, z);
+        if (!wet) s = moddedGround(biome, s, x, z);
+        if (!wet && !scree(c, slope) && alpine(c.biome()) && !snowStays(slope, landTop(south) > c.ground(), terrain.patch(x, z))) s = ROCK;
+        if (s.top == null) return rock(c, y);
+        // a snow layer is thinner than a block of far-off land: the block under it is drawn as snow
+        return !wet && !warmGround(s) && (terrain.snowLine ? terrain.snowTemperature(x, z, c.ground()) < 0 : s.snowLayer) ? SNOW_BLOCK : s.top;
     }
 
     /** The surface was built along with the terrain in fillFromNoise. */

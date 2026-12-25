@@ -12,6 +12,7 @@
     "main": ["com.realtectonics.mod.RealTectonics"],
     "client": ["com.realtectonics.mod.client.RealTectonicsClient"]
   },
+  "accessWidener": "realtectonics.classtweaker",
   "mixins": ["realtectonics.mixins.json", { "config": "realtectonics.client.mixins.json", "environment": "client" }],
   "depends": {
     "fabricloader": ">=0.20.0",

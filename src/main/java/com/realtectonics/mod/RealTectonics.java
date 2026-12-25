@@ -55,6 +55,8 @@ public final class RealTectonics implements ModInitializer {
     public void onInitialize() {
         Registry.register(BuiltInRegistries.CHUNK_GENERATOR, Identifier.fromNamespaceAndPath(MODID, "planet"), TectonicChunkGenerator.CODEC);
         Registry.register(BuiltInRegistries.BIOME_SOURCE, Identifier.fromNamespaceAndPath(MODID, "planet"), TectonicBiomeSource.CODEC);
+        Registry.register(BuiltInRegistries.DENSITY_FUNCTION_TYPE, Identifier.fromNamespaceAndPath(MODID, "ground"), DistantGround.Density.MAP_CODEC);
+        Registry.register(BuiltInRegistries.MATERIAL_RULE, Identifier.fromNamespaceAndPath(MODID, "ground"), DistantGround.Rule.MAP_CODEC);
         MapTeleport.register();
         Quake.register();
         java.util.Objects.requireNonNull(Eruptions.RULE); // the gamerules register as their classes load, before any world does
