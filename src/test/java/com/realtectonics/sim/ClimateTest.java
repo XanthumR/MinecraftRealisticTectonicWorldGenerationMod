@@ -28,19 +28,19 @@ class ClimateTest {
     }
 
     @Test
-    void tradesBlockedByAWallStreamPolewardAlongIt() {
-        int w = 1024, h = 512; // the rates are per km, set on this size; a coarser planet blurs a 1-cell range away
-        float[] foot = new float[2];
-        for (int wall = 0; wall < 2; wall++) { // a continent, then the same with a pass-less range across the trades ~28° inland (the Andes)
-            Planet p = new Planet(w, h, 8, 1);
-            for (int g = 0; g < w * h; g++) {
-                int x = g % w;
-                p.height[g] = x < 400 || x >= 800 ? Planet.OCEAN : wall == 1 && x >= 700 && x <= 719 ? Planet.MAX_CRUST : Planet.CONTINENT;
-            }
-            int y = (int) Math.round((1 - Math.sin(Math.toRadians(-28))) / 2 * h); // 28°S: the Chaco
-            foot[wall] = new Climate(p).precipitation[732 + y * w];
+    void theFluidWindsBringASummerMonsoonAndDryTheSubtropicsWestCoasts() {
+        int w = 1024, h = 512;
+        Planet p = new Planet(w, h, 8, 1);
+        // a continent from 10°N to 60°N over a tropical sea, like Asia
+        for (int g = 0; g < w * h; g++) {
+            double lat = Climate.latitude(g / w, h);
+            p.height[g] = g % w >= 300 && g % w < 700 && lat > 10 && lat < 60 ? Planet.CONTINENT : Planet.OCEAN;
         }
-        assertTrue(foot[1] > 10 * foot[0], "no low-level jet along the range: " + foot[1] + " mm with it, " + foot[0] + " without");
+        Climate c = new Climate(p);
+        int monsoon = 500 + (int) Math.round((1 - Math.sin(Math.toRadians(14))) / 2 * h) * w, desert = 330 + (int) Math.round((1 - Math.sin(Math.toRadians(27))) / 2 * h) * w;
+        assertTrue(c.summerRain[monsoon] > 0.75, "no summer monsoon: " + c.summerRain[monsoon]);
+        assertTrue(c.precipitation[monsoon] > 2 * c.precipitation[desert], "monsoon coast " + c.precipitation[monsoon] + " mm, desert " + c.precipitation[desert]);
+        for (int g = 0; g < w * h; g++) assertTrue(c.precipitation[g] >= 0 && c.precipitation[g] < 15000, "rain " + c.precipitation[g] + " at " + g); // false for NaN too
     }
 
     @Test
