@@ -31,6 +31,8 @@
   gaps along the range (new worlds only).
 - **Wind is now a fluid simulation**: air flows round continents, monsoons blow and the rain belt follows the sun, so deserts,
   forests and rainforests lie where they would on a real planet (new worlds only; making a world takes a few seconds more).
+- **Monsoons in front of high mountains**: warm lowlands on the equator side of a great mountain range get summer rain, as India
+  does below the Himalaya, instead of desert (new worlds only).
 - **Natural rain shadows**: the desert behind a mountain range fans out and fades into savanna instead of ending in straight
   lines, and lakes no longer draw a green stripe across it (new worlds only).
 - **Faster world generation**: about 10% more chunks a second; the terrain is the same, in worlds you already have too.
