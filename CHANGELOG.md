@@ -25,6 +25,8 @@
 - **Dry highlands fit their climate**: high, dry land was all "windswept hills", even next to a desert, and bare brown ground
   with William Wythers' Overhauled Overworld. Now it is desert, savanna with scattered trees, scrub, or grassy moorland,
   whichever the climate calls for (new worlds only).
+- **Wider mountain ranges**: where continents collide, the mountains spread over twice the width, with long foothills and fewer
+  gaps along the range (new worlds only).
 - **Faster world generation**: about 10% more chunks a second; the terrain is the same, in worlds you already have too.
 - **Distant Horizons' fast "Surface" mode** draws our land: its coasts, mountains, rivers and trees instead of a sea with
   nothing in it. Works in worlds you already have; far land it saved as sea stays so until its full chunks load, or until you
