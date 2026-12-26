@@ -27,6 +27,8 @@
   whichever the climate calls for (new worlds only).
 - **Wider mountain ranges**: where continents collide, the mountains spread over twice the width, with long foothills and fewer
   gaps along the range (new worlds only).
+- **Wind is now a fluid simulation**: air flows round continents, monsoons blow and the rain belt follows the sun, so deserts,
+  forests and rainforests lie where they would on a real planet (new worlds only; making a world takes a few seconds more).
 - **Natural rain shadows**: the desert behind a mountain range fans out and fades into savanna instead of ending in straight
   lines, and lakes no longer draw a green stripe across it (new worlds only).
 - **Faster world generation**: about 10% more chunks a second; the terrain is the same, in worlds you already have too.

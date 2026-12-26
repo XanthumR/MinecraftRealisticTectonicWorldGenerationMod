@@ -1,9 +1,10 @@
 import com.realtectonics.sim.*; import java.nio.file.*; import java.util.*; import java.util.concurrent.*; import java.util.concurrent.atomic.*;
-/** River water standing 2+ blocks over dry ground beside it, on 400 steep reaches (falls.jsh samples 40). args: planet.bin seed */
+/** River water standing 2+ blocks over dry ground beside it, on 400 steep reaches (falls.jsh samples 40). args: planet.bin seed [list] */
 public class Spill { public static void main(String[] a) throws Exception { long seed=Long.parseLong(a[1]); PlanetData d=PlanetData.load(Path.of(a[0])); Terrain t=new Terrain(d,seed,1,1,2); var rnd=new Random(4); List<Integer> cs=new ArrayList<>(); int tries=0; Set<Integer> seen=new HashSet<>();
   while(cs.size()<400&&tries++<30000000){ int c=rnd.nextInt(d.w*d.h), r=d.receiver[c]; if(r<0||d.metres[c]<0||d.flow[c]<50||d.ice[c]!=0||d.metres[r]<0||(d.metres[c]-d.metres[r])/15f<8||!seen.add(c)) continue; cs.add(c); }
   var pool=Executors.newFixedThreadPool(5); var spill=new ConcurrentHashMap<Long,Integer>(); var reaches=new AtomicInteger();
   for(int c:cs) pool.submit(()->{ int[] b=t.blockOf(c); int n=48,z=2*n+1; var q=new Terrain.Column[z*z]; for(int i=0;i<z*z;i++) q[i]=t.column(b[0]+i%z-n,b[1]+i/z-n); boolean any=false;
     for(int y=1;y<z-1;y++) for(int x=1;x<z-1;x++){ var w=q[x+y*z]; if(w.water()==Terrain.Column.NO_WATER||w.water()<Terrain.SEA_Y) continue; for(int k:new int[]{-1,1,-z,z}){ var o=q[x+y*z+k]; int top=Math.max(Math.max(o.ground(),o.water()),o.ice()); if(w.water()-top>1&&o.water()==Terrain.Column.NO_WATER){ any=true; spill.merge(((long)(b[0]+x-n)<<32)|((b[1]+y-n)&0xffffffffL),w.water()-top,Math::max); } } } if(any) reaches.incrementAndGet(); });
   pool.shutdown(); pool.awaitTermination(5,TimeUnit.MINUTES); int[] by=new int[4]; for(int v:spill.values()) by[Math.min(3,v-2)]++;
+  if(a.length>2){ var g=new TreeMap<String,int[]>(); spill.forEach((k,v)->{ int x=(int)(k>>32),z=(int)(long)k; g.merge((x>>5)*32+16+" "+((z>>5)*32+16),new int[]{1,v},(p,q)->new int[]{p[0]+1,Math.max(p[1],q[1])}); }); g.forEach((k,v)->System.out.println("  near "+k+": "+v[0]+" columns, up to "+v[1]+" blocks")); }
   System.out.printf("%s: reaches %d, with a spill %d, water columns spilling %d (2 blocks %d, 3: %d, 4: %d, 5+: %d)%n",a[0].replaceAll(".*/",""),cs.size(),reaches.get(),spill.size(),by[0],by[1],by[2],by[3]); } }
