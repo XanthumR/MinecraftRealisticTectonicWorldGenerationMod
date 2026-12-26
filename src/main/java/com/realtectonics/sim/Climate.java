@@ -15,6 +15,7 @@ public final class Climate {
     static final float MOIST_STABILITY = 0.01f;  // 1/s, buoyancy frequency: how stiffly the air resists being lifted (as DIVIDING_HEIGHT; 0.005, Smith & Barstad's moist value, let one-cell walls wring out 37,000 mm)
     static final float CONDENSE_TIME = 3000, FALL_TIME = 3000; // s: lifted vapour takes this long to form cloud, and the cloud to fall as rain (Smith & Barstad give 1000-2000 at a 2 km grid; 3000 fits Köppen best on 40 km cells: tools/tune.sh 75.1 -> 75.9%)
     static final float TRADES = 7, WESTERLIES = 10; // m/s, the prevailing winds' speed
+    static final float EDDY = 2e5f;             // m2/s, format 160: how fast passing weather stirs air sideways across the wind (measured near the ground ~1e5-1e6; Köppen 76.0% at 0, 76.1% here, 74.9% at 1e6)
     static final float CIRCUMFERENCE = 4e7f;    // m round the planet at the equator
     static final float REFERENCE_WIDTH = 1024;   // cells round the planet the per-cell rates here were set for (Medium)
     static final float MM_PER_UNIT = 130000;     // calibration: wet equatorial coasts get ~2000 mm
@@ -107,77 +108,66 @@ public final class Climate {
         float[] blocked = new float[w * h], barrier = barrierAhead(planet);
         regime = new float[][]{monsoonRegime(planet, 1), monsoonRegime(planet, -1)};
         flank = eastFlank(planet);
-        java.util.stream.IntStream.range(0, h).parallel().forEach(y -> { // rows are independent
-            double lat = latitude(y, h), abs = Math.abs(lat);
-            float seaTemp = seaLevelTemperature(lat);
-            // Three-cell circulation: trade winds and polar easterlies blow west, mid-latitude westerlies blow
-            // east. Between them are calm, shifting zones, so blend the two over ~10° instead of flipping.
-            float westerly = smoothstep(25, 35, abs) * (1 - smoothstep(55, 65, abs));
-            float[] eastOcean = eastOcean(planet, y), reversed = regime[lat >= 0 ? 0 : 1];
-            float dryBand = band(lat, 0), wetBand = band(lat, 1);
-            float tropics = smoothstep(2, 10, abs) * (1 - smoothstep(30, 40, abs)); // the trades' belt; the reversal needs the Coriolis turn, so not on the equator itself
-            // Seasons: the swing grows toward the poles and far inland, where no sea stores the summer's heat.
-            float seaSwing = 1 + (SEA_SWING - 1) * smoothstep(10, 45, abs), landSwing = 2 + (LAND_SWING - 2) * smoothstep(0, 65, abs);
-            float summerShare = 0.5f + TROPICAL_SUMMER * smoothstep(5, 10, abs) * (1 - smoothstep(20, 28, abs)); // rain belt follows the sun
-            float winterWesterlies = 0.5f - MEDITERRANEAN * smoothstep(28, 34, abs) * (1 - smoothstep(42, 48, abs));
-            for (int dir : new int[]{1, -1}) {
-                float share = dir > 0 ? westerly : 1 - westerly;
-                if (share == 0) continue;
-                float moisture = 0, marine = 0, continental = 0, land = 0, open = 1;
-                float[] climb = upslope(planet, y, dir, dir > 0 ? WESTERLIES : TRADES);
-                float season = dir > 0 ? winterWesterlies : summerShare; // summer share of the rain these winds bring, at the coast
-                float inland = -CONTINENTAL * smoothstep(30, 60, abs); // far from any ocean, high-latitude winters win
-                for (int i = 0; i < 2 * w; i++) { // the first lap only spins up moisture, so the wrap seam is steady
+        for (int dir : new int[]{1, -1}) { // format 160: all rows blow on together, a cell at a time, and mix sideways
+            Row[] rows = new Row[h];
+            float[][] eddies = eddies(dir);
+            java.util.stream.IntStream.range(0, h).parallel().forEach(y -> rows[y] = new Row(planet, y, dir));
+            float[] moisture = new float[h], marine = new float[h], continental = new float[h], land = new float[h], open = new float[h];
+            java.util.Arrays.fill(open, 1);
+            for (int i = 0; i < 2 * w; i++) { // the first lap only spins up moisture, so the wrap seam is steady
+                for (int y = 0; y < h; y++) {
+                    Row row = rows[y];
                     int g = Math.floorMod(dir * i, w) + y * w;
                     float m = Planet.metres(planet.height[g] - Planet.SEA_LEVEL), ground = Math.max(m, 0);
                     // Air carries the sea's warmth or chill inland, and gains the continent's own as it goes.
-                    float k = m < 0 ? seaCoupling : landCoupling;
-                    marine += ((m < 0 ? seaAnomaly[g] : 0) - marine) * k;
-                    continental += ((m < 0 ? 0 : inland) - continental) * k;
-                    land += ((m < 0 ? 0 : 1) - land) * k; // how far this air has come over land
-                    float warmth = marine + continental, t = seaTemp + warmth - LAPSE_RATE * ground;
+                    float couple = m < 0 ? seaCoupling : landCoupling;
+                    marine[y] += ((m < 0 ? seaAnomaly[g] : 0) - marine[y]) * couple;
+                    continental[y] += ((m < 0 ? 0 : row.inland) - continental[y]) * couple;
+                    land[y] += ((m < 0 ? 0 : 1) - land[y]) * couple; // how far this air has come over land
+                    float warmth = marine[y] + continental[y], t = row.seaTemp + warmth - LAPSE_RATE * ground;
                     // Where a monsoon reverses the winds, the trades never blow: winter brings dry air off the continent
                     // (the north-east monsoon over Arabia and India) and summer's rain is the monsoon's own.
-                    float off = dir < 0 ? reversed[g % w] * tropics : 0;
-                    if (m < 0) moisture += (capacity(t) - moisture) * evaporation * (1 - off); // warm currents feed more rain
-                    moisture -= moisture * evaporation * off;
+                    float off = dir < 0 ? row.reversed[g % w] * row.tropics : 0;
+                    if (m < 0) moisture[y] += (capacity(t) - moisture[y]) * evaporation * (1 - off); // warm currents feed more rain
+                    moisture[y] -= moisture[y] * evaporation * off;
                     // Blocking (Sheppard's dividing streamline): stable air lower than the barrier ahead less U/N cannot
                     // climb it and turns aside. Water vapour crowds into the lowest few km, so a high range turns most of
                     // the moisture away (the Andes, Tibet) and a low one hardly any. The trades' share streams poleward
                     // along the barrier: the low-level jets east of the Andes and the Rockies.
                     if (dir < 0) {
                         float through = (float) Math.exp(-Math.max(0, barrier[g] - ground - DIVIDING_HEIGHT) / VAPOUR_HEIGHT);
-                        if (through >= 1) open = 1; // past the crest: the next barrier blocks afresh
-                        else if (through < open) {
-                            float turned = moisture * (1 - through / open);
-                            moisture -= turned;
-                            open = through;
-                            if (i >= w) blocked[g] += share * turned;
+                        if (through >= 1) open[y] = 1; // past the crest: the next barrier blocks afresh
+                        else if (through < open[y]) {
+                            float turned = moisture[y] * (1 - through / open[y]);
+                            moisture[y] -= turned;
+                            open[y] = through;
+                            if (i >= w) blocked[g] += row.share * turned;
                         }
                     }
-                    float rise = climb[g % w];
-                    float stable = Math.clamp(1 + STABILITY * Math.min(marine, 0), 0.3f, 1), band = dryBand + (wetBand - dryBand) * eastOcean[g % w]; // band() is linear in eastOcean
+                    float rise = row.climb[g % w];
+                    float stable = Math.clamp(1 + STABILITY * Math.min(marine[y], 0), 0.3f, 1), band = row.dryBand + (row.wetBand - row.dryBand) * row.eastOcean[g % w]; // band() is linear in eastOcean
                     // Air sinking down a lee slope warms and stops raining (the föhn): rain shadows stay dry downwind.
-                    float rain = Math.min(moisture, moisture * stable * (band * rainout + Math.max(0, rise) * OROGRAPHIC) / (1 + Math.max(0, -rise) * OROGRAPHIC * LEE_DRYING));
-                    moisture -= rain;
+                    float rain = Math.min(moisture[y], moisture[y] * stable * (band * rainout + Math.max(0, rise) * OROGRAPHIC) / (1 + Math.max(0, -rise) * OROGRAPHIC * LEE_DRYING));
+                    moisture[y] -= rain;
                     // Moisture recycling: land gives part of its rain back to the air, through plants and wet soil, so
                     // rain reaches deep into continents (a third to half of the Amazon's is recycled). Frozen ground
                     // gives little: it needs a growing season.
-                    float swingHere = seaSwing + (landSwing - seaSwing) * land;
+                    float swingHere = row.seaSwing + (row.landSwing - row.seaSwing) * land[y];
                     // Only the plain rain counts: what mountains wring out runs off their slopes, which is what keeps their
                     // lee dry. Plants and soil give back so much at most.
-                    if (m >= 0) moisture += Math.min(Math.min(rain, (moisture + rain) * stable * band * rainout) * RECYCLING, RECYCLING_MAX_MM / mmPerUnit) * smoothstep(0, 15, t + swingHere);
+                    if (m >= 0) moisture[y] += Math.min(Math.min(rain, (moisture[y] + rain) * stable * band * rainout) * RECYCLING, RECYCLING_MAX_MM / mmPerUnit) * smoothstep(0, 15, t + swingHere);
                     if (i >= w) {
-                        anomaly[g] += share * warmth;
-                        precipitation[g] += share * rain * mmPerUnit;
-                        amplitude[g] += share * swingHere;
+                        anomaly[g] += row.share * warmth;
+                        precipitation[g] += row.share * rain * mmPerUnit;
+                        amplitude[g] += row.share * swingHere;
                         // Dry summers are a west-coast climate: inland the summer heat brings thunderstorms instead.
-                        float here = season + (0.5f + CONTINENTAL_SUMMER - season) * land;
-                        summerRain[g] += share * rain * mmPerUnit * here;
+                        float here = row.season + (0.5f + CONTINENTAL_SUMMER - row.season) * land[y];
+                        summerRain[g] += row.share * rain * mmPerUnit * here;
                     }
                 }
+                for (float[] air : new float[][]{moisture, marine, continental, land}) mix(air, eddies);
             }
-        });
+        }
         blurNorthSouth(anomaly);
         blurNorthSouth(amplitude);
         massElevation(planet);
@@ -213,25 +203,81 @@ public final class Climate {
         }
     }
 
+    /** Format 160: what row y's winds blowing dir need, the same all along the row. */
+    private final class Row {
+        final float share, seaTemp, dryBand, wetBand, tropics, seaSwing, landSwing, season, inland;
+        final float[] eastOcean, reversed, climb;
+
+        Row(Planet planet, int y, int dir) {
+            double lat = latitude(y, h), abs = Math.abs(lat);
+            seaTemp = seaLevelTemperature(lat);
+            // Three-cell circulation: trade winds and polar easterlies blow west, mid-latitude westerlies blow
+            // east. Between them are calm, shifting zones, so blend the two over ~10° instead of flipping.
+            float westerly = smoothstep(25, 35, abs) * (1 - smoothstep(55, 65, abs));
+            share = dir > 0 ? westerly : 1 - westerly;
+            eastOcean = eastOcean(planet, y);
+            reversed = regime[lat >= 0 ? 0 : 1];
+            dryBand = band(lat, 0);
+            wetBand = band(lat, 1);
+            tropics = smoothstep(2, 10, abs) * (1 - smoothstep(30, 40, abs)); // the trades' belt; the reversal needs the Coriolis turn, so not on the equator itself
+            // Seasons: the swing grows toward the poles and far inland, where no sea stores the summer's heat.
+            seaSwing = 1 + (SEA_SWING - 1) * smoothstep(10, 45, abs);
+            landSwing = 2 + (LAND_SWING - 2) * smoothstep(0, 65, abs);
+            season = dir > 0 ? 0.5f - MEDITERRANEAN * smoothstep(28, 34, abs) * (1 - smoothstep(42, 48, abs)) // summer share of the rain these winds bring, at the coast: winter westerlies
+                    : 0.5f + TROPICAL_SUMMER * smoothstep(5, 10, abs) * (1 - smoothstep(20, 28, abs)); // the tropics' rain belt follows the sun
+            inland = -CONTINENTAL * smoothstep(30, 60, abs); // far from any ocean, high-latitude winters win
+            climb = upslope(planet, y, dir, dir > 0 ? WESTERLIES : TRADES);
+        }
+    }
+
+    /**
+     * Format 160: the air of neighbouring rows mixes as it blows one cell on. The passing highs and lows stir it sideways
+     * like a diffusion of EDDY m2/s, so a rain shadow fans out and fades downwind and a lake's rain spreads. Before, each
+     * row kept its own air for good: a range's desert ended in straight east-west lines at the range's ends, and one lake
+     * drew a green stripe across it.
+     */
+    private void mix(float[] air, float[][] eddies) {
+        float[] rate = eddies[0], pivot = eddies[1]; // implicit (a tridiagonal solve): stable however fast it mixes, so one pass at every planet size
+        for (int y = 1; y < h; y++) air[y] += air[y - 1] * rate[y - 1] / pivot[y - 1];
+        air[h - 1] /= pivot[h - 1];
+        for (int y = h - 2; y >= 0; y--) air[y] = (air[y] + rate[y] * air[y + 1]) / pivot[y];
+    }
+
+    /** mix's numbers for the winds blowing dir: per row, how much it mixes with the next in the time the air takes to cross a cell, and the solve's pivots. */
+    private float[][] eddies(int dir) {
+        float[] rate = new float[h], pivot = new float[h];
+        for (int y = 0; y < h; y++) {
+            double cos = y == h - 1 ? 0 : Math.cos(Math.toRadians(latitudeAt(y + 1, h))), row = cellMetres * 2 / Math.PI / Math.max(cos, 0.01); // equal-area rows: taller toward the poles, where cells are narrower
+            rate[y] = (float) (EDDY * cellMetres * cos / ((dir > 0 ? WESTERLIES : TRADES) * row * row));
+            pivot[y] = 1 + rate[y] + (y == 0 ? 0 : rate[y - 1] - rate[y - 1] * rate[y - 1] / pivot[y - 1]);
+        }
+        return new float[][]{rate, pivot};
+    }
+
     public void lakeEffect(Planet planet, java.util.function.IntPredicate lake) {
         float[] extra = new float[w * h];
+        float[] westerly = new float[h], band = new float[h];
         for (int y = 0; y < h; y++) {
             double abs = Math.abs(latitude(y, h));
-            float westerly = smoothstep(25, 35, abs) * (1 - smoothstep(55, 65, abs)), band = band(latitude(y, h));
-            for (int dir : new int[]{1, -1}) {
-                float share = dir > 0 ? westerly : 1 - westerly, moisture = 0, felt = 0;
-                if (share == 0) continue;
-                for (int i = 0; i < 2 * w; i++) {
+            westerly[y] = smoothstep(25, 35, abs) * (1 - smoothstep(55, 65, abs));
+            band[y] = band(latitude(y, h));
+        }
+        for (int dir : new int[]{1, -1}) {
+            float[][] eddies = eddies(dir);
+            float[] moisture = new float[h], felt = new float[h];
+            for (int i = 0; i < 2 * w; i++) {
+                for (int y = 0; y < h; y++) {
                     int g = Math.floorMod(dir * i, w) + y * w;
                     float ground = Math.max(Planet.metres(planet.height[g] - Planet.SEA_LEVEL), 0);
-                    if (lake.test(g)) moisture += (capacity(temperature[g]) - moisture) * evaporation * LAKE_EVAPORATION * warmShare(temperature[g], amplitude[g]);
-                    if (planet.height[g] < Planet.SEA_LEVEL) moisture = 0; // over the sea the sea's own moisture already counts
-                    float rise = (ground - felt) * smoothing;
-                    felt += rise;
-                    float rain = Math.min(moisture, moisture * (band * rainout + Math.max(0, rise) * OROGRAPHIC));
-                    moisture -= rain;
-                    if (i >= w) extra[g] += share * rain * mmPerUnit;
+                    if (lake.test(g)) moisture[y] += (capacity(temperature[g]) - moisture[y]) * evaporation * LAKE_EVAPORATION * warmShare(temperature[g], amplitude[g]);
+                    if (planet.height[g] < Planet.SEA_LEVEL) moisture[y] = 0; // over the sea the sea's own moisture already counts
+                    float rise = (ground - felt[y]) * smoothing;
+                    felt[y] += rise;
+                    float rain = Math.min(moisture[y], moisture[y] * (band[y] * rainout + Math.max(0, rise) * OROGRAPHIC));
+                    moisture[y] -= rain;
+                    if (i >= w) extra[g] += (dir > 0 ? westerly[y] : 1 - westerly[y]) * rain * mmPerUnit;
                 }
+                mix(moisture, eddies);
             }
         }
         blurNorthSouth(extra);
