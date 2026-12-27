@@ -70,6 +70,7 @@ public final class Hydrology {
     static final float CAP_PATCHY = 0.8f; // format 117: how much the caprock's thickness and hardness vary in patches a few cells wide: the strong ones outlast the rest as mesas
     static final int CAP_PATCH = 128; // format 117: noise cells round a Medium planet for the caprock's patches (power of two)
     static final float BELT_UPLIFT = 0.1f;       // format 112: crust units a pass a still-active collision belt rises while the rivers cut it (0.3 ran belts into MAX_CRUST; 0.15 before format 159: wide belts wear slower, and at that rate stood 1.5x as high)
+    static final float SEAM_UPLIFT = 0.9f;      // format 166: of a colliding belt's rise, a full-strength old seam's
     static final float BELT_FULL = 1;           // format 112: Planet.orogeny (blurred) at which a belt rises at the full rate
     static final float BELT_FADE = 15;          // format 159: cells either side of a belt over which its rise fades out (as the square: a crest over long foothills; a straight fade stood up as a plateau)
     static final int BELT_REACH = 3;            // format 112: blurs of the suture's activity: how many cells inland the belt rises
@@ -298,14 +299,8 @@ public final class Hydrology {
         float[] u = planet.orogeny.clone();
         for (int pass = 0; pass < BELT_REACH; pass++) blur(u);
         for (int g = 0; g < u.length; g++) u[g] = Math.min(1, u[g] / BELT_FULL);
-        for (int sweep = 0; sweep < 4; sweep++) // format 159: wide ranges, the rise fades out over BELT_FADE cells either side; there and back, twice as the rows wrap
-            for (int k = 0; k < u.length; k++) {
-                int g = sweep % 2 == 0 ? k : u.length - 1 - k, y = g / w;
-                for (int dy = -1; dy <= 1; dy++)
-                    for (int dx = -1; dx <= 1; dx++)
-                        if (y + dy >= 0 && y + dy < h) u[g] = Math.max(u[g], u[Math.floorMod(g % w + dx, w) + (y + dy) * w] - (dx != 0 && dy != 0 ? 1.4142f : 1) / BELT_FADE);
-            }
-        for (int g = 0; g < u.length; g++) u[g] = BELT_UPLIFT * u[g] * u[g];
+        Planet.fadeOut(u, w, h, BELT_FADE); // format 159: wide ranges, the rise fades out over BELT_FADE cells either side
+        for (int g = 0; g < u.length; g++) u[g] = Math.max(BELT_UPLIFT * u[g] * u[g], planet.inland == null ? 0 : BELT_UPLIFT * SEAM_UPLIFT * planet.inland[g]);
         return u;
     }
 

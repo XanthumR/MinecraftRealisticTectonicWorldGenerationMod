@@ -56,6 +56,13 @@ public final class Planet {
     static final int RIFT_VOLCANO_SPACING = 40;   // cells between rift volcanoes: one or two per rift, or their cones fill it
     static final float COLLISION_MEMORY = 0.998f; // folding is all but permanent: old belts like the Appalachians stay deformed
     static final float OROGENY_MEMORY = 0.98f;    // format 112: a belt counts as still rising for ~50 steps after its last collision
+    static final float SEAM_SPACING = 85;         // format 166: cells between the middles of the old continents the supercontinent was welded from (at a 1024 scale)
+    static final float SEAM_SHARE = 0.5f;         // format 166: of the seams between them that are still weak enough to rise again
+    static final int SEAM_COAST = 5;              // format 166: cells from the sea nearer than which a seam doesn't rise; at full strength at three times that
+    static final float SEAM_PUSH = 50;            // format 166: cells inland over which the push of a colliding or subducting edge fades by e (the Tian Shan ~1500 km from India's)
+    static final float SEAM_OLD = 0.45f;          // format 166: of the full rise a seam keeps far from any push: an old worn range (the Urals)
+    static final float SEAM_FADE = 16;            // format 166: cells either side over which a seam's rise fades out
+    static final float SEAM_CRUST = 3;            // format 166: crust units a full-strength seam stands over the land when the plates stop
     static final int FAULT_WINDOW = 3;            // cells around a boundary cell that give the boundary its direction
     static final int FAULT_REACH = 4;             // cells either side of a strike-slip boundary its distance field reaches; past it, the field stops signing sides
     static final float FAULT_MIN_SLIP = 0.05f;    // cells per step of sliding that make a boundary a fault worth showing
@@ -104,6 +111,8 @@ public final class Planet {
     private final float volcanism;      // how many volcanoes, relative to normal
     private final double[] colCos, colSin; // per map column: its angle around the planet, for averaging plate centroids
     private final List<int[]> seamounts = new ArrayList<>(); // {cell, plate, birth step}: hotspot volcanoes riding their plates
+    private final List<int[]> seams = new ArrayList<>(); // format 166: {cell, plate, strength in thousandths}: old sutures riding their plates
+    public float[] inland;           // format 166: 0-1 per cell, how strongly an old suture inside a continent rises again; null until settleSeams
     private int stepCount;
     private double centreX, centreY;      // the supercontinent that last broke up, or the meeting point while they gather
     private double[][] homes;             // with Medium-sized continents: {x, y} of each first supercontinent, which its pieces drift away from; null otherwise
@@ -235,6 +244,7 @@ public final class Planet {
         hotspots = new int[Math.round(Math.max(2, w * h / 131072f) * volcanism)]; // 4 on a medium planet
         for (int i = 0; i < hotspots.length; i++) // not under the ice caps
             hotspots[i] = volcanic.nextInt(w) + (int) (h * (0.15 + 0.7 * volcanic.nextDouble())) * w;
+        weldSeams();
     }
 
     /**
@@ -320,6 +330,83 @@ public final class Planet {
             for (int n : neighbours(g)) if (n >= 0 && own[n] == b) { own[g] = b; moved.add(g); break; }
         }
         return moved.build().toArray();
+    }
+
+    /**
+     * Format 166: the supercontinent was itself welded together from older continents, and the seams stay weak long after (the
+     * Urals, the Central Asian belts inside Pangaea). Borders between scattered old cratons, their lines bent by noise;
+     * a share of them still weak, stronger and weaker along their length.
+     */
+    private void weldSeams() {
+        Random r = new Random(seed * 71 + 13); // own stream: same continents and plates
+        float scale = scaleWidth / 1024f;
+        int k = Math.round(w * h / (SEAM_SPACING * SEAM_SPACING * scale * scale));
+        float[] cx = new float[k], cy = new float[k];
+        for (int i = 0; i < k; i++) { cx[i] = r.nextFloat() * w; cy[i] = r.nextFloat() * h; }
+        int base = scaleWidth / 16;
+        float[] wx = Noise.fbm(w, h, base, 16, r), wy = Noise.fbm(w, h, base, 16, r), along = Noise.fbm(w, h, base / 2, 8, r);
+        int[] craton = new int[w * h];
+        IntStream.range(0, w * h).parallel().forEach(g -> {
+            double best = Double.MAX_VALUE, x = g % w + 60 * scale * (wx[g] - 0.75), y = g / w + 60 * scale * (wy[g] - 0.75);
+            for (int i = 0; i < k; i++) {
+                if (Math.abs(y - cy[i]) >= best) continue; // most are too far north or south: 224 plates' worth of old continents on Huge
+                double d = Math.hypot(dx(cx[i], x), y - cy[i]);
+                if (d < best) { best = d; craton[g] = i; }
+            }
+        });
+        for (int g = 0; g < w * h; g++) {
+            if (height[g] < SEA_LEVEL) continue;
+            for (int n : new int[]{(g % w + 1) % w + g / w * w, g + w < w * h ? g + w : g}) {
+                int a = Math.min(craton[g], craton[n]), b = Math.max(craton[g], craton[n]);
+                if (a == b || new Random(seed * 31 + a * 7919L + b).nextInt(1000) >= 1000 * SEAM_SHARE) continue;
+                seams.add(new int[]{g, owner[g], (int) (1000 * Math.clamp(0.75f + 1.2f * (along[g] - 0.8f), 0.3f, 1))});
+                break;
+            }
+        }
+    }
+
+    /**
+     * When the plates stop: seams well inside a continent are squeezed up again by the push of its colliding and
+     * subducting edges, the harder the nearer (the Tian Shan behind India's collision); far from any push an old range
+     * is still held up by its root (the Urals). Their rock is folded like any belt's.
+     */
+    void settleSeams() {
+        inland = new float[w * h];
+        int[] sea = cellsFrom(g -> height[g] < SEA_LEVEL), push = cellsFrom(g -> orogeny != null && orogeny[g] > 0.3f || subduction[g] > ARC_ACTIVITY);
+        for (int[] s : seams) {
+            int g = s[0];
+            float deep = Math.clamp((sea[g] - SEAM_COAST) / (2f * SEAM_COAST), 0, 1), pushed = (float) Math.exp(-push[g] / (SEAM_PUSH * scaleWidth / 1024f));
+            if (deep == 0) continue;
+            inland[g] = Math.max(inland[g], deep * s[2] / 1000f * (SEAM_OLD + (1 - SEAM_OLD) * pushed));
+            collision[g] = Math.max(collision[g], 3);
+        }
+        fadeOut(inland, w, h, SEAM_FADE);
+        for (int g = 0; g < w * h; g++) {
+            if (height[g] < SEA_LEVEL) inland[g] = 0;
+            inland[g] *= inland[g] * Math.clamp(sea[g] / (2f * SEAM_COAST), 0, 1);
+            if (inland[g] > 0) setLandHeight(g, Math.min(MAX_CRUST, height[g] + SEAM_CRUST * inland[g]));
+        }
+    }
+
+    private int[] cellsFrom(java.util.function.IntPredicate source) {
+        int[] dist = new int[w * h], queue = new int[w * h];
+        Arrays.fill(dist, 9999);
+        int n = 0;
+        for (int g = 0; g < w * h; g++) if (source.test(g)) { dist[g] = 0; queue[n++] = g; }
+        for (int i = 0; i < n; i++)
+            for (int o : neighbours(queue[i])) if (o >= 0 && dist[o] == 9999) { dist[o] = dist[queue[i]] + 1; queue[n++] = o; }
+        return dist;
+    }
+
+    /** Spreads each cell's value out, falling by 1 over fade cells; there and back, twice as the rows wrap. */
+    static void fadeOut(float[] u, int w, int h, float fade) {
+        for (int sweep = 0; sweep < 4; sweep++)
+            for (int k = 0; k < u.length; k++) {
+                int g = sweep % 2 == 0 ? k : u.length - 1 - k, y = g / w;
+                for (int dy = -1; dy <= 1; dy++)
+                    for (int dx = -1; dx <= 1; dx++)
+                        if (y + dy >= 0 && y + dy < h) u[g] = Math.max(u[g], u[Math.floorMod(g % w + dx, w) + (y + dy) * w] - (dx != 0 && dy != 0 ? 1.4142f : 1) / fade);
+            }
     }
 
     /** The four neighbours of cell g, -1 past a pole; X wraps. */
@@ -596,8 +683,10 @@ public final class Planet {
     }
 
     public void step() {
-        int[] riding = new int[seamounts.size()]; // each hotspot volcano's cell on its plate, before the plates move
-        for (int i = 0; i < riding.length; i++) riding[i] = local(plates[seamounts.get(i)[1]], seamounts.get(i)[0] % w, seamounts.get(i)[0] / w);
+        List<int[]> riders = new ArrayList<>(seamounts);
+        riders.addAll(seams);
+        int[] riding = new int[riders.size()]; // each hotspot volcano's and old seam's cell on its plate, before the plates move
+        for (int i = 0; i < riding.length; i++) riding[i] = local(plates[riders.get(i)[1]], riders.get(i)[0] % w, riders.get(i)[0] / w);
         for (Plate p : plates) {
             p.ox += p.vx;
             p.oy += p.vy;
@@ -618,12 +707,14 @@ public final class Planet {
             }
         }
         // Hotspot volcanoes ride their plate; off the poles they are gone.
-        for (int i = riding.length - 1; i >= 0; i--) {
-            int[] s = seamounts.get(i);
+        for (int i = 0; i < riding.length; i++) {
+            int[] s = riders.get(i);
             int g = global(plates[s[1]], riding[i]);
-            if (Math.abs(g / w - s[0] / w) > h / 2) seamounts.remove(i);
+            if (Math.abs(g / w - s[0] / w) > h / 2) s[1] = -1;
             else s[0] = g;
         }
+        seamounts.removeIf(s -> s[1] < 0);
+        seams.removeIf(s -> s[1] < 0);
         // Rows are independent: each global cell maps to a distinct local cell of every plate.
         AtomicIntegerArray collisions = new AtomicIntegerArray(plates.length);
         int[] area = new int[plates.length];
@@ -643,6 +734,7 @@ public final class Planet {
         IntStream.range(0, h).parallel().forEach(y -> diffuseRow(y, next));
         System.arraycopy(next, 0, height, 0, height.length);
         seamounts.removeIf(s -> owner[s[0]] != s[1]); // subducted or overridden with their crust
+        seams.removeIf(s -> owner[s[0]] != s[1] || height[s[0]] < SEA_LEVEL);
         Centroids c = centroids();
         slabPull(c);
         mantleFlow(1);
@@ -653,6 +745,7 @@ public final class Planet {
         }
         for (int i = 0; recyclePlate(c) && ++i < regions(); ) c = centroids(); // one per Medium planet's worth of plates, so each continent rifts as often
         if (stepCount % SPLIT_EVERY == 0 && stepCount - lastSplit >= SPLIT_GAP) splitBackArc();
+        for (int[] s : seams) s[1] = owner[s[0]];
         for (int[] s : seamounts) s[1] = owner[s[0]]; // a rift or merger hands them to the plate now under them
         if (++stepCount % HOTSPOT_PERIOD == 0)
             for (int g : hotspots) { // format 106: a plate that hasn't carried the last volcano HOTSPOT_GAP away feeds it again: one bigger shield, not a heap of cones
