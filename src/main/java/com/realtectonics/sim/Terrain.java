@@ -178,6 +178,7 @@ public final class Terrain {
     static final float MAAR_FRAY = 0.1f;    // format 113: of the radius: how far 16-block noise frays the crater's and the tuff ring's edges
     static final float CRATER_RAGGED = 0.2f, CRATER_FRAY = 0.1f; // format 114: the same for a volcano's summit crater (not a caldera), of its radius
     static final float RIM_CALM = 1.3f, RIM_FADE = 0.5f; // format 115: of a caldera's radius: valleys raise no ridges out to RIM_CALM, full relief RIM_FADE further
+    static final float RIM_CELLS = 1.5f, RIM_FADE_CELLS = 1; // format 164: cells added to both: the hole is cut in whole cells and blurred, wider than a small caldera's radius
     static final int CHIMNEY_GRID = 8;      // format 90: real blocks between fairy chimney sites (each may hold one)
     static final float CHIMNEY_SHARE = 0.35f; // of the sites on a tuff slope that hold a chimney
     static final float CHIMNEY_SLOPE = 0.3f; // blocks per block the ground must fall at a site: chimneys stand on valley sides, not the plain
@@ -244,6 +245,7 @@ public final class Terrain {
     static final double FAN_SPREAD = Math.toRadians(75);             // half-angle of the cone
     static final float SHORE_FULL = 0.15f, LAKE_TAPER = 40; // lake mask above which the shore stands at the surface; blocks it falls by the outer edge
     static final float OUTLET_RIM = 2, OUTLET_FALL = 1.5f; // format 163: blocks a lake's rim stands level beside its outlet river, then how many it falls per block
+    static final float SILL_DEPTH = 2, SILL_SLOPE = 1.5f; // format 165: blocks of water over the rock at a lake's edge, and the most its floor falls per block from there
     static final float LAKE_METRES = 4;      // format 134: metres of a lake's depth per block, against 15 for the land's height at Mountains 1: lakes 3.75x as deep
     static final int POND_GRID = 128;                        // blocks: at most one pond per square this size
     static final float POND_RAIN = 450, POND_CHANCE = 0.3f, POND_LEVEL = 2, POND_BERM = 2; // mm a year; share of squares with a pond at most; blocks a rim may tilt
@@ -404,6 +406,7 @@ public final class Terrain {
     private final boolean maars;          // explosion craters with tuff rings and lakes round young volcanoes in wet country: format 88
     private final boolean raggedMaars;    // maars scalloped and drawn out, not round: format 113
     private final boolean raggedCraters;  // summit craters scalloped and drawn out, not round: format 114
+    private final boolean wideCalm;       // that calm reaches the rim of a caldera only a few cells wide: format 164
     private final boolean calmRims;       // no valley ridges on caldera rims, which stood as thin walls: format 115
     private final boolean mesaWoods;      // badlands this high are wooded on top, cooler and wetter than the lowland: format 117
     private final boolean concave;        // mountains concave from valley floor to summit, not swelling domes: format 118
@@ -428,6 +431,7 @@ public final class Terrain {
     public final boolean tallJungles;     // the wet tropics tall jungle, opening out as the rain thins or the dry season lengthens (Biome.wetTropics): format 156
     public final boolean dryUplands;      // dry high ground grows its own climate's vegetation (Biome.upland), not windswept hills everywhere: format 158
     private final boolean outletRims;     // a lake keeps a rim, falling steeply, on the banks of a river running out below it: format 163
+    private final boolean lakeSills;      // a lake's floor rises to a rock sill at its edge, where its river may fall away below it: format 165
     private final boolean lakeArms;       // rivers run on through a lake's narrow arms, which hold no lake water, to the lake: format 157
     private final boolean outletBanks;    // a lake's shore ring leaves the banks of a river running out below it: format 147
     private final boolean ruggedRock;     // hard rock (collision belts, arcs) keeps steep ridges however low it stands: format 122
@@ -626,6 +630,7 @@ public final class Terrain {
         raggedMaars = data.format >= 113;
         raggedCraters = data.format >= 114;
         calmRims = data.format >= 115;
+        wideCalm = data.format >= 164;
         mesaWoods = data.format >= 117;
         concave = data.format >= 118;
         zoomedValleys = data.format >= 121;
@@ -651,6 +656,7 @@ public final class Terrain {
         lakeArms = data.format >= 157;
         dryUplands = data.format >= 158;
         outletRims = data.format >= 163;
+        lakeSills = data.format >= 165;
         ruggedRock = data.format >= 122;
         jaggedCrests = data.format >= 123;
         bareCrests = data.format >= 124;
@@ -2324,7 +2330,7 @@ public final class Terrain {
      * floor: the lowest a dry column may be cut to (format 93: a river bank's, else Integer.MIN_VALUE). bare: the land
      * before the river cut or raised it. outlet: on the banks of a river running out below the lake, blocks the ring has fallen there; else 0.
      */
-    private int[] lakeShore(float lakeness, float rain, float ly, float sill, int ground, int water, int floor, int bare, float outlet) {
+    private int[] lakeShore(float lakeness, float rain, float ly, float sill, int ground, int water, int floor, int bare, float outlet, double u, double v) {
         int salt = 0;
         if (!Float.isNaN(sill)) ground = Math.max(ground, Math.round(sill)); // the rock lip holding a higher lake above a lower one
         else if (!Float.isNaN(ly)) {
@@ -2353,6 +2359,10 @@ public final class Terrain {
                 // land's height does (a Como 400 m deep: 100 blocks, not 27); the shore stays where it was, never into the bedrock.
                 if (deepLakes && ground < (int) ly - 1) ground = Math.max(MIN_Y + 8, Math.round((int) ly - 1 - ((int) ly - 1 - ground) * landMetresPerBlock / LAKE_METRES));
                 ground = Math.min(ground, (int) ly - 1 - Math.max(0, Math.round((lakeness - 0.5f) * 8)));
+                // From format 165 the floor climbs to a sill of rock at the edge: the ring leaves an outlet river's channel open (format
+                // 73), and where that river had cut a gorge the lake ended in the air, a bare wall of water 19 blocks high over the
+                // river, its floor 87 down (the gorge's bed, stretched by 134; a player, seed 777, x 8658 z 7636). Now it falls over rock.
+                if (lakeSills) ground = Math.max(ground, (int) ly - (int) (SILL_DEPTH + SILL_SLOPE * Math.max(0, -pastShore(u, v, lakeness))));
                 ground = Math.round(ground + kept * (uncut - ground)); // partly kept: dry land above the water, holding it in
                 if (ground < (int) ly) water = Math.max(water, (int) ly);
             } else if (!gentleShores || lakeness <= SHORE_FULL || standing) {
@@ -2383,9 +2393,13 @@ public final class Terrain {
     /** Blocks a lake's rim has fallen at an outlet river's bank, this far past the lake's edge: level for OUTLET_RIM blocks, then OUTLET_FALL a block. Before format 163 no rim. */
     private float outletRim(double u, double v, float lakeness) {
         if (!outletRims) return 1e6f;
+        return Math.max(0.01f, (float) (pastShore(u, v, lakeness) - OUTLET_RIM) * OUTLET_FALL);
+    }
+
+    /** Blocks past the lake's edge (its share SHORE_FULL), by the share's slope here; below 0 inside the lake. */
+    private double pastShore(double u, double v, float lakeness) {
         double du = cubic(lakes, u + 0.1, v) - cubic(lakes, u - 0.1, v), dv = cubic(lakes, u, v + 0.1) - cubic(lakes, u, v - 0.1);
-        double out = (SHORE_FULL - lakeness) * 0.2 / Math.max(hyp(du, dv), 1e-4) * blocksPerCell;
-        return Math.max(0.01f, (float) (out - OUTLET_RIM) * OUTLET_FALL);
+        return (SHORE_FULL - lakeness) * 0.2 / Math.max(hyp(du, dv), 1e-4) * blocksPerCell;
     }
 
     /** x, z: unzoomed blocks. Large features are laid out in them; fine ones go through fine() and stay in real blocks. */
@@ -2611,7 +2625,7 @@ public final class Terrain {
         }
         if (!Float.isNaN(ly)) { // the shores, in their own method: column() must stay under the JIT's 8,000 bytes
             int[] lake = lakeShore(lakeness, rain, ly, sill, ground, water, lakeBanks && river.edge > 0 && river.edge < 1.5f ? ry - 1 : Integer.MIN_VALUE, Math.round(natural),
-                    outletBanks && river != NO_RIVER && river.edge > 0 && river.edge < bank && ry < ly - 1 ? outletRim(u, v, lakeness) : 0); // from 147 an outlet river's banks keep its own height
+                    outletBanks && river != NO_RIVER && river.edge > 0 && river.edge < bank && ry < ly - 1 ? outletRim(u, v, lakeness) : 0, u, v); // from 147 an outlet river's banks keep its own height
             ground = lake[0];
             water = lake[1];
             if (lake[2] != 0) cover = Cover.SALT;
@@ -3548,13 +3562,16 @@ public final class Terrain {
      * more. The rim is a divide, water running in to the lake and out down the flanks, and Valleys stood its ridges up
      * there by their full relief: a free-standing blade of spires round the hole (a player, 3650 -5330). A real rim is
      * a crest over the caldera's cliff with the volcano's flank falling away outside (Crater Lake), as the cells have it.
+     * From format 164 cells wider: a caldera 58 blocks in radius has its rim 100 out, where the calm had already faded, and
+     * a blade 60 blocks high stood on it (a player, seed 777, x -2296 z 3080).
      */
     private float rimCalm(double x, double z) {
         float calm = 1;
         for (Cone c : conesNear(x, z)) {
             if (!c.collapsed) continue;
             double r = volcanoKinds && c.v.supervolcano() ? c.v.superBlocks() : Volcano.CALDERA_SHARE * c.radius;
-            calm = Math.min(calm, smoothstep((float) ((hyp(wrapBlocks(x - c.x), z - c.z) / r - RIM_CALM) / RIM_FADE)));
+            double cell = wideCalm ? BLOCKS_PER_CELL / r : 0; // in radii
+            calm = Math.min(calm, smoothstep((float) ((hyp(wrapBlocks(x - c.x), z - c.z) / r - RIM_CALM - RIM_CELLS * cell) / (RIM_FADE + RIM_FADE_CELLS * cell))));
         }
         return calm;
     }
