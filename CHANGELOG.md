@@ -23,6 +23,9 @@
 - **Rivers reach their lakes**: some stopped a few blocks short of the lake the map shows them flowing into (new worlds only).
 - **Lakes no longer hang over gorges**: where a river leaves a lake through a deep gorge, the lake keeps a rocky rim and pours out
   as a waterfall, instead of its edge standing in the air over dry ground (new worlds only).
+- **Waterfalls out of lakes run over rock**: where a river leaves a lake far below its surface, the lake ended in a bare wall of
+  water; now a sill of rock holds it and the water pours over a cliff (new worlds only).
+- **No walls round small calderas**: a thin blade of rock up to 60 blocks high could stand on the rim (new worlds only).
 - **Trees on wooded badlands** with William Wythers' Overhauled Overworld, which left our high plateaus bare (new worlds only).
 - **Dry highlands fit their climate**: high, dry land was all "windswept hills", even next to a desert, and bare brown ground
   with William Wythers' Overhauled Overworld. Now it is desert, savanna with scattered trees, scrub, or grassy moorland,
