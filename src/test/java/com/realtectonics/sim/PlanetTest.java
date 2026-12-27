@@ -33,4 +33,17 @@ class PlanetTest {
         for (float v : a) m = Math.max(m, v);
         return m;
     }
+
+    /** Format 166: old seams ride their plates and rise inside continents, never on the sea. */
+    @Test
+    void oldSeamsRiseInland() {
+        Planet p = new Planet(512, 256, 14, 777);
+        PlanetData.tectonics(p, 100, done -> {});
+        int up = 0;
+        for (int g = 0; g < p.inland.length; g++) {
+            if (p.inland[g] > 0) assertTrue(p.height[g] >= Planet.SEA_LEVEL, "a seam rose on the sea floor");
+            if (p.inland[g] > 0.2f) up++;
+        }
+        assertTrue(up > 100, "inland range cells: " + up);
+    }
 }
