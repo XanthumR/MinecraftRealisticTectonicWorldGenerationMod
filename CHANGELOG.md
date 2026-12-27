@@ -23,6 +23,8 @@
   nearly all sparse jungle before (new worlds only).
 - **Trees on high jungle** with William Wythers' Overhauled Overworld, which left jungles above y 140 bare (new worlds only).
 - **Rivers reach their lakes**: some stopped a few blocks short of the lake the map shows them flowing into (new worlds only).
+- **Lakes no longer hang over gorges**: where a river leaves a lake through a deep gorge, the lake keeps a rocky rim and pours out
+  as a waterfall, instead of its edge standing in the air over dry ground (new worlds only).
 - **Trees on wooded badlands** with William Wythers' Overhauled Overworld, which left our high plateaus bare (new worlds only).
 - **Dry highlands fit their climate**: high, dry land was all "windswept hills", even next to a desert, and bare brown ground
   with William Wythers' Overhauled Overworld. Now it is desert, savanna with scattered trees, scrub, or grassy moorland,

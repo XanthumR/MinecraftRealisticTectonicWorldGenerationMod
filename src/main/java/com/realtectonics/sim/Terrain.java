@@ -243,6 +243,7 @@ public final class Terrain {
     static final float FAN_RADIUS = 90, FAN_SLOPE = 0.12f;           // blocks out from the apex, and fall per block
     static final double FAN_SPREAD = Math.toRadians(75);             // half-angle of the cone
     static final float SHORE_FULL = 0.15f, LAKE_TAPER = 40; // lake mask above which the shore stands at the surface; blocks it falls by the outer edge
+    static final float OUTLET_RIM = 2, OUTLET_FALL = 1.5f; // format 163: blocks a lake's rim stands level beside its outlet river, then how many it falls per block
     static final float LAKE_METRES = 4;      // format 134: metres of a lake's depth per block, against 15 for the land's height at Mountains 1: lakes 3.75x as deep
     static final int POND_GRID = 128;                        // blocks: at most one pond per square this size
     static final float POND_RAIN = 450, POND_CHANCE = 0.3f, POND_LEVEL = 2, POND_BERM = 2; // mm a year; share of squares with a pond at most; blocks a rim may tilt
@@ -426,6 +427,7 @@ public final class Terrain {
     public final boolean largeStands;     // those stands twice as wide with smooth edges, and ordered steps between climates (Biome.step) instead of mixed biomes: format 155
     public final boolean tallJungles;     // the wet tropics tall jungle, opening out as the rain thins or the dry season lengthens (Biome.wetTropics): format 156
     public final boolean dryUplands;      // dry high ground grows its own climate's vegetation (Biome.upland), not windswept hills everywhere: format 158
+    private final boolean outletRims;     // a lake keeps a rim, falling steeply, on the banks of a river running out below it: format 163
     private final boolean lakeArms;       // rivers run on through a lake's narrow arms, which hold no lake water, to the lake: format 157
     private final boolean outletBanks;    // a lake's shore ring leaves the banks of a river running out below it: format 147
     private final boolean ruggedRock;     // hard rock (collision belts, arcs) keeps steep ridges however low it stands: format 122
@@ -648,6 +650,7 @@ public final class Terrain {
         tallJungles = data.format >= 156;
         lakeArms = data.format >= 157;
         dryUplands = data.format >= 158;
+        outletRims = data.format >= 163;
         ruggedRock = data.format >= 122;
         jaggedCrests = data.format >= 123;
         bareCrests = data.format >= 124;
@@ -2319,9 +2322,9 @@ public final class Terrain {
      * The lake's shores at a column near one (lakeness over 0.02, ly its level, sill a higher lake's when on the lip
      * between two): {ground, water, 1 if a salt flat}. Moved out of column() unchanged, to keep it small for the JIT.
      * floor: the lowest a dry column may be cut to (format 93: a river bank's, else Integer.MIN_VALUE). bare: the land
-     * before the river cut or raised it.
+     * before the river cut or raised it. outlet: on the banks of a river running out below the lake, blocks the ring has fallen there; else 0.
      */
-    private int[] lakeShore(float lakeness, float rain, float ly, float sill, int ground, int water, int floor, int bare, boolean outletBank) {
+    private int[] lakeShore(float lakeness, float rain, float ly, float sill, int ground, int water, int floor, int bare, float outlet) {
         int salt = 0;
         if (!Float.isNaN(sill)) ground = Math.max(ground, Math.round(sill)); // the rock lip holding a higher lake above a lower one
         else if (!Float.isNaN(ly)) {
@@ -2361,9 +2364,11 @@ public final class Terrain {
                 // into it, a step from water to lower water.
                 // From format 147 nor across an outlet river's banks: the ring stood them at the lake's level all along it, a
                 // wall 9 blocks over the river running out below (seed 777, x 10309 z 12236: lake 102, river 93, bank 102).
-                if (!(lakeOutlets && water != Column.NO_WATER && water <= ly) && !outletBank) ground = Math.max(ground, Math.round(ly - taper));
+                // From format 163 the lake keeps a rim there too, falling steeply to the river: it floods its shallows out to the
+                // ring, and with no ring beside a gorge it stood up to 37 blocks over the gorge's sides with nothing to hold it.
+                if (!(lakeOutlets && water != Column.NO_WATER && water <= ly)) ground = Math.max(ground, Math.round(ly - (outlet > 0 ? outlet : taper)));
                 // Salt flats: a desert lake shrinks and leaves its old bed as a flat white crust around it.
-                if (landforms && rain < SALT_RAIN && lakeness > 0.08f && ground <= ly + SALT_RISE && (!folds || ground >= ly - SALT_RISE)) {
+                if (landforms && rain < SALT_RAIN && lakeness > 0.08f && !(outletRims && outlet > 0) && ground <= ly + SALT_RISE && (!folds || ground >= ly - SALT_RISE)) {
                     ground = (int) ly;
                     salt = 1;
                 }
@@ -2373,6 +2378,14 @@ public final class Terrain {
             if (water == Column.NO_WATER) ground = Math.max(ground, Math.min(uncut, floor));
         }
         return new int[]{ground, water, salt};
+    }
+
+    /** Blocks a lake's rim has fallen at an outlet river's bank, this far past the lake's edge: level for OUTLET_RIM blocks, then OUTLET_FALL a block. Before format 163 no rim. */
+    private float outletRim(double u, double v, float lakeness) {
+        if (!outletRims) return 1e6f;
+        double du = cubic(lakes, u + 0.1, v) - cubic(lakes, u - 0.1, v), dv = cubic(lakes, u, v + 0.1) - cubic(lakes, u, v - 0.1);
+        double out = (SHORE_FULL - lakeness) * 0.2 / Math.max(hyp(du, dv), 1e-4) * blocksPerCell;
+        return Math.max(0.01f, (float) (out - OUTLET_RIM) * OUTLET_FALL);
     }
 
     /** x, z: unzoomed blocks. Large features are laid out in them; fine ones go through fine() and stay in real blocks. */
@@ -2598,7 +2611,7 @@ public final class Terrain {
         }
         if (!Float.isNaN(ly)) { // the shores, in their own method: column() must stay under the JIT's 8,000 bytes
             int[] lake = lakeShore(lakeness, rain, ly, sill, ground, water, lakeBanks && river.edge > 0 && river.edge < 1.5f ? ry - 1 : Integer.MIN_VALUE, Math.round(natural),
-                    outletBanks && river != NO_RIVER && river.edge > 0 && river.edge < bank && ry < ly - 1); // from 147 an outlet river's banks keep its own height
+                    outletBanks && river != NO_RIVER && river.edge > 0 && river.edge < bank && ry < ly - 1 ? outletRim(u, v, lakeness) : 0); // from 147 an outlet river's banks keep its own height
             ground = lake[0];
             water = lake[1];
             if (lake[2] != 0) cover = Cover.SALT;
