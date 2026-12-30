@@ -148,4 +148,36 @@ class TerrainTest {
         for (Terrain.Cover k : new Terrain.Cover[]{Terrain.Cover.NONE, Terrain.Cover.ROCK, Terrain.Cover.DUNE, Terrain.Cover.TURF})
             assertTrue(seen.getOrDefault(k, 0) > 20, "too little " + k + " shore: " + seen);
     }
+
+    /** Format 168: the land round canyons stands higher, the water and the rest of the planet stay where they were. */
+    @Test
+    void canyonsStandHigher() {
+        Planet p = new Planet(256, 128, 8, 7);
+        for (int i = 0; i < 50; i++) p.step();
+        Climate climate = new Climate(p);
+        PlanetData d = PlanetData.from(p, climate, new Hydrology(p, climate.precipitation, 20, 7));
+        for (int g = 0; g < d.metres.length; g++) { // so small a planet has low land and creeks only: a dry plateau with big rivers
+            if (d.metres[g] > 0) d.metres[g] *= 3;
+            d.lakeMetres[g] *= 3;
+            d.precipitation[g] = 200;
+            d.flow[g] *= 5;
+        }
+        Terrain now = new Terrain(d, 7, 1, 1, PlanetSettings.DEFAULT.riverWidth());
+        d.format = 167;
+        Terrain before = new Terrain(d, 7, 1, 1, PlanetSettings.DEFAULT.riverWidth());
+        int land = 0, higher = 0, lower = 0, rivers = 0, moved = 0;
+        for (int z = -1500; z <= 1500; z += 11)
+            for (int x = 0; x < now.circumference; x += 13) {
+                Terrain.Column a = before.column(x, z), b = now.column(x, z);
+                if (a.ground() < Terrain.SEA_Y) continue;
+                land++;
+                if (b.ground() - a.ground() >= 10) higher++;
+                if (a.ground() - b.ground() >= 10) lower++;
+                if (a.water() == Terrain.Column.NO_WATER || b.water() == Terrain.Column.NO_WATER) continue;
+                rivers++;
+                if (Math.abs(a.water() - b.water()) > 2) moved++;
+            }
+        String seen = "land " + land + " higher " + higher + " lower " + lower + " water " + rivers + " moved " + moved;
+        assertTrue(higher > land / 200 && higher < land / 5 && lower < higher / 10 && moved <= rivers / 5, seen);
+    }
 }
