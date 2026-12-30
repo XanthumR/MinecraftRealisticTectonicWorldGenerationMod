@@ -985,6 +985,7 @@ public final class TectonicChunkGenerator extends NoiseBasedChunkGenerator {
         if (wet && c.cover() == Terrain.Cover.POND) return (c.fold() & 2) == 0 ? MUD : CLAY; // still water settles fine silt
         if (wet) return c.water() - c.ground() > 8 ? GRAVEL : BEACH;
         // Real cliffs are bare: four blocks up in one step, or the walls of a gorge or canyon. Ordinary steep banks keep their soil.
+        if (c.cover() == Terrain.Cover.ROCK) return ROCK; // a rocky shore (format 167)
         if (scree(c, slope)) return ((c.fold() + c.ground()) & 3) == 0 ? SCREE_STONE : GRAVEL; // rubble under a wall, some of it boulders
         if ((slope >= CLIFF_STEP || c.cover() == Terrain.Cover.CLIFF && slope >= 2) && c.biome() != Biome.DESERT) return ROCK;
         if (c.cover() == Terrain.Cover.BANK) return switch (c.biome()) { // riverbanks: mud in the wet tropics, sand where dry, gravel in the cold
@@ -995,8 +996,9 @@ public final class TectonicChunkGenerator extends NoiseBasedChunkGenerator {
         };
         if (c.cover() == Terrain.Cover.SALT) return SALT;
         if (c.cover() == Terrain.Cover.GRAVEL) return GRAVEL;
+        if (c.cover() == Terrain.Cover.DUNE) return BEACH; // a coastal dune, higher than the beach (format 167)
         boolean marsh = c.biome() == Biome.SWAMP || c.biome() == Biome.MANGROVE;
-        if (c.ground() <= Terrain.SEA_Y + 1 && !marsh) return BEACH;
+        if (c.ground() <= Terrain.SEA_Y + 1 && !marsh && c.cover() != Terrain.Cover.TURF) return BEACH;
         boolean snowy = switch (c.biome()) {
             case ICE_CAP, SNOWY_PEAKS, TUNDRA, SNOWY_SLOPES, JAGGED_PEAKS, GROVE, SNOWY_BEACH, SNOWY_TAIGA, SNOWY_PLAINS, ICE_SPIKES -> true;
             default -> false;

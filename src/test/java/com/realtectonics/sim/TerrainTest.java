@@ -128,4 +128,24 @@ class TerrainTest {
         }
         assertTrue(lava > 0, "an erupting volcano should have a lava lake");
     }
+
+    /** Format 167: rock, dunes, grass and plain sand all meet the sea somewhere, never far above it, and only on dry columns. */
+    @Test
+    void shoresDiffer() {
+        Planet p = new Planet(256, 128, 8, 7);
+        for (int i = 0; i < 50; i++) p.step();
+        Climate climate = new Climate(p);
+        Terrain t = new Terrain(PlanetData.from(p, climate, new Hydrology(p, climate.precipitation, 20, 7)), 7, 1, 1, PlanetSettings.DEFAULT.riverWidth());
+        java.util.EnumMap<Terrain.Cover, Integer> seen = new java.util.EnumMap<>(Terrain.Cover.class);
+        for (int z = -1500; z <= 1500; z += 11)
+            for (int x = 0; x < t.circumference; x += 13) {
+                Terrain.Column c = t.column(x, z);
+                boolean beach = c.cover() == Terrain.Cover.NONE && c.biome() == Biome.BEACH;
+                if (!beach && c.cover() != Terrain.Cover.ROCK && c.cover() != Terrain.Cover.DUNE && c.cover() != Terrain.Cover.TURF) continue;
+                assertTrue(c.water() == Terrain.Column.NO_WATER && c.ground() >= Terrain.SEA_Y - 1 && c.ground() <= Terrain.SEA_Y + Terrain.DUNE_TOP, c + " at " + x + "," + z);
+                seen.merge(c.cover(), 1, Integer::sum);
+            }
+        for (Terrain.Cover k : new Terrain.Cover[]{Terrain.Cover.NONE, Terrain.Cover.ROCK, Terrain.Cover.DUNE, Terrain.Cover.TURF})
+            assertTrue(seen.getOrDefault(k, 0) > 20, "too little " + k + " shore: " + seen);
+    }
 }

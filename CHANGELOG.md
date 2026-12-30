@@ -8,6 +8,9 @@
   mountains. It lies there in patches that widen with depth, about as common as in vanilla (new worlds only).
 - **No thin rock fins between rivers**: where two rivers run close together before they meet, the strip of land between them
   is a low rounded spur falling to the junction instead of a tall, thin wall of rock (new worlds only).
+- **Shores with character**: hard coasts break into rocky points, coves, tide pools and small islets, beaches with much sand
+  pile up into grassy dunes, and where no sand arrives the grass runs down to the water. Every beach was one smooth strip of
+  sand before (new worlds only).
 - **Mountain ranges inside continents**: old seams between the continents that once joined rise as ranges far from the sea, tall
   and snowy near a colliding coast, low and worn deep inland, so the middles of continents are less flat (new worlds only).
 - **Lowlands beside mountains**: a young range's weight now bends the land next to it down into a long green plain with
