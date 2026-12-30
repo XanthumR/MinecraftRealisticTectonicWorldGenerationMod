@@ -274,6 +274,10 @@ public final class Terrain {
     static final float ATOLL_SHARE = 0.4f;             // reef ring radius, as a share of the old volcano's footprint
     static final float REEF_HALF = 5, REEF_FRONT = 12; // blocks: half width of the reef crest, and of its steep outer face
     static final float CLIFF_METRES = 250, CLIFF_HEIGHT = 30;   // hard coasts above this get cliffs up to this many blocks
+    static final float WANDER_SOFT = 0.15f, WANDER_HARD = 0.32f; // format 167: land-mask units (about 100 blocks each) points and coves reach out and in, on soft and hard rock
+    static final float DUNE_RISE = 5, DUNE_END = 0.21f; // format 167: blocks a coastal dune ridge stands; land-mask units inland the dunes end
+    static final float DUNE_FOOT = 30, DUNE_SLOPE = 70; // format 167: blocks per land-mask unit the land under dunes rises at most, and the dunes' own tops
+    static final int DUNE_TOP = 12;                    // format 167: blocks over the sea coastal dunes reach at most
     static final float STACK_REACH = 0.12f, STACK_NOISE = 0.72f; // how far out sea stacks stand, and how rare they are
     static final float BARRIER_METRES = 120;                  // soft coasts lower than this get barrier islands
     static final float BAR_CREST = 1.2f, BAR_SEA = 22, BAR_LAGOON = 32, BAR_DIVE = 8; // format 148: blocks its crest stands over SEA_Y; blocks it falls per land-mask unit to each side (about a beach's slope); blocks the crest sinks where an inlet cuts it
@@ -281,7 +285,7 @@ public final class Terrain {
     static final float CANYON_CUT = 0.8f, CANYON_MAX = 50; // canyon depth: share of the height above CANYON_HEIGHT; deepest cut // straight pieces per river reach when measuring distance to its curve
     static final double BULGE = 0.5;   // cells a reach's curve can stray from the straight line between its cells
     /** What lies on top of the ground where it is not soil, sand or bare rock. */
-    public enum Cover { NONE, SALT, GRAVEL, SINTER, SPRING, CLIFF, BANK, SCREE, POND, BARE_ICE, MORAINE, ASH, IGNIMBRITE, CHIMNEY, CHIMNEY_CAP, TRAVERTINE, CENOTE } // BARE_ICE, MORAINE on glacier ice, from format 40; ASH from 86; IGNIMBRITE (soil over tuff) from 89; CHIMNEY, CHIMNEY_CAP (bare tuff, its hard cap) from 90; TRAVERTINE from 91; CENOTE (a cenote's water, vines on its walls) from 96
+    public enum Cover { NONE, SALT, GRAVEL, SINTER, SPRING, CLIFF, BANK, SCREE, POND, BARE_ICE, MORAINE, ASH, IGNIMBRITE, CHIMNEY, CHIMNEY_CAP, TRAVERTINE, CENOTE, ROCK, DUNE, TURF } // ROCK, DUNE, TURF (bare rock, dune sand, grass down to the water) on shores from 167; BARE_ICE, MORAINE on glacier ice, from format 40; ASH from 86; IGNIMBRITE (soil over tuff) from 89; CHIMNEY, CHIMNEY_CAP (bare tuff, its hard cap) from 90; TRAVERTINE from 91; CENOTE (a cenote's water, vines on its walls) from 96
 
     public static final int WATER_COLOR = 0x1e46b4, LAVA_COLOR = 0xff5a14, GLACIER_COLOR = 0xc8e6f5;
     public static final int NO_DEPOSIT_COLOR = 0x4a5048, ACTIVE_VOLCANO_COLOR = 0xE03C1E, EXTINCT_VOLCANO_COLOR = 0x50403A; // the map's land without ore; its volcano marks
@@ -431,6 +435,8 @@ public final class Terrain {
     public final boolean tallJungles;     // the wet tropics tall jungle, opening out as the rain thins or the dry season lengthens (Biome.wetTropics): format 156
     public final boolean dryUplands;      // dry high ground grows its own climate's vegetation (Biome.upland), not windswept hills everywhere: format 158
     private final boolean outletRims;     // a lake keeps a rim, falling steeply, on the banks of a river running out below it: format 163
+    private final boolean shoreKinds;     // shores by their rock and sand: ragged rocky points with coves, dunes, grass to the water: format 167
+    private final float[] rocky;          // format 167: per cell, blurred: how hard the rock at the coast is, 0-1
     private final boolean lakeSills;      // a lake's floor rises to a rock sill at its edge, where its river may fall away below it: format 165
     private final boolean lakeArms;       // rivers run on through a lake's narrow arms, which hold no lake water, to the lake: format 157
     private final boolean outletBanks;    // a lake's shore ring leaves the banks of a river running out below it: format 147
@@ -657,6 +663,7 @@ public final class Terrain {
         dryUplands = data.format >= 158;
         outletRims = data.format >= 163;
         lakeSills = data.format >= 165;
+        shoreKinds = data.format >= 167;
         ruggedRock = data.format >= 122;
         jaggedCrests = data.format >= 123;
         bareCrests = data.format >= 124;
@@ -714,6 +721,7 @@ public final class Terrain {
         if (talus) talus();
         for (int pass = 0; pass < 3; pass++) blur3x3(land);
         bay = variedShores ? land.clone() : null;
+        rocky = shoreKinds ? rockyCoasts() : null;
         silt = variedShores ? new float[w * h] : null;
         for (int g = 0; variedShores && g < w * h; g++) // rivers reaching the sea bring the sand that beaches are made of
             silt[g] = data.metres[g] >= 0 && data.receiver[g] >= 0 && data.metres[data.receiver[g]] < 0 ? Math.min(1, data.flow[g] / (8 * Hydrology.RIVER_AREA)) : 0;
@@ -1662,6 +1670,98 @@ public final class Terrain {
         return (0.4f + 2.6f * sheltered + 2 * sand) * (0.6f + 0.4f * (1 + fine(x, z, 256, 81)));
     }
 
+    private record Beach(Biome biome, Cover cover) {}
+
+    /** What a dry column near the sea looks like. */
+    private Beach beach(double x, double z, double u, double v, int ground, float shore, Biome biome, Cover cover) {
+        if (shoreKinds && cover == Cover.NONE) {
+            float line = coastline(x, z, u, v, shore), patch = fine(x, z, 16, 167), off = 5 * Math.max(0, Math.abs(line) - 0.05f); // away from the water's edge, and off sandbars, they thin out
+            if (ground <= SEA_Y + 7 && rockShare(x, z, u, v) + 0.3f * patch - off > 0.5f) return new Beach(Biome.STONY_SHORE, Cover.ROCK);
+            float dune = dunes(x, z, u, v);
+            if (dune > 0.3f && line > 0 && line < DUNE_END && ground > SEA_Y && ground <= SEA_Y + 2 + DUNE_SLOPE * line) // bare sand toward the sea, grass taking hold behind the first ridge
+                return patch + 0.4f * fine(x, z, 8, 168) > 0.9f - line * 6 ? new Beach(biome, cover) : new Beach(temperature(u, v, ground) < 0 ? Biome.SNOWY_BEACH : Biome.BEACH, Cover.DUNE);
+            if (ground <= SEA_Y + 2 && turf(x, z, u, v) + 0.3f * patch - (line < 0 ? off : 0) > 0.5f) return new Beach(ground < SEA_Y ? biome(x, z, u, v, SEA_Y, 0) : biome, Cover.TURF); // level with the water: still the land's plants
+        }
+        if (shoreKinds && ground == SEA_Y + 2 && fine(x, z, 16, 174) + 0.5f * fine(x, z, 8, 175) > 0) return new Beach(biome, cover); // grass creeps down onto the sand in tongues
+        if (ground > SEA_Y + 2 || shore <= -0.05f || shore >= SHORE_BAND) return new Beach(biome, cover);
+        biome = landforms && cubic(cliffy, u, v) > 0.4f ? Biome.STONY_SHORE : temperature(u, v, ground) < 0 ? Biome.SNOWY_BEACH : Biome.BEACH;
+        if (variedShores && biome == Biome.BEACH && cover == Cover.NONE && beachWidth(x, z, u, v) < 0.7f) cover = Cover.GRAVEL; // shingle on exposed headlands
+        return new Beach(biome, cover);
+    }
+
+    /** Format 167: how hard the land's rock is at each coast cell, spread a cell out to sea so both sides of a shore agree. */
+    private float[] rockyCoasts() {
+        float[] f = new float[w * h];
+        for (int g = 0; g < w * h; g++) {
+            if (data.metres[g] >= 0) f[g] = hardness(g);
+            else for (int dy = -1; dy <= 1; dy++)
+                for (int dx = -1; dx <= 1; dx++) {
+                    int n = cell(g % w + dx, g / w + dy);
+                    if (data.metres[n] >= 0) f[g] = Math.max(f[g], hardness(n));
+                }
+        }
+        blur3x3(f);
+        return f;
+    }
+
+    /** Format 167: how a coast wanders, about -1 (a cove the waves cut into weak rock) to 1 (a point of strong rock left standing). */
+    private float points(double x, double z) {
+        double bend = 14 * noise(x, z, 32, 173); // or each cove is as round as the noise's own lobes
+        x += bend;
+        z -= bend;
+        return 0.6f * noise(x, z, 128, 160) + 0.55f * noise(x, z, 64, 161) + 0.35f * noise(x, z, 32, 162);
+    }
+
+    /** Format 167: the sand a stretch of coast gets from rivers and the drift along it, about -1 to 1.5; it changes every few hundred blocks. */
+    private float sandSupply(double x, double z, double u, double v) {
+        return noise(x, z, 512, 163) + 0.5f * noise(x, z, 256, 164) + 2 * cubic(silt, u, v);
+    }
+
+    /** Format 167: 0-1, how hard the coast's rock is: its province's, and here and there a harder bed breaks out on a soft coast. */
+    private float hardShore(double x, double z, double u, double v) {
+        return Math.max(smoothstep((cubic(rocky, u, v) - 0.3f) / 0.4f), 0.9f * smoothstep((noise(x, z, 256, 172) + 0.1f) / 0.25f));
+    }
+
+    /** Format 167: the smooth coastline cut into points and coves, deep in hard rock, faint in sand and clay. */
+    private float coastline(double x, double z, double u, double v, float shore) {
+        float near = 1 - smoothstep((Math.abs(shore) - 0.15f) / 0.25f);
+        return near <= 0 ? shore : shore + near * points(x, z) * (WANDER_SOFT + (WANDER_HARD - WANDER_SOFT) * hardShore(x, z, u, v));
+    }
+
+    /** Format 167: 0-1, how much of the shore here is bare rock: the points of hard coasts, less where sand buries them. */
+    private float rockShare(double x, double z, double u, double v) {
+        float hard = hardShore(x, z, u, v);
+        return hard <= 0 ? 0 : hard * smoothstep((points(x, z) + 0.05f - 0.35f * sandSupply(x, z, u, v)) / 0.3f);
+    }
+
+    /** Format 167: 0-1, how far the wind has piled this beach into dunes: where much sand comes ashore. */
+    private float dunes(double x, double z, double u, double v) {
+        return smoothstep(sandSupply(x, z, u, v) / 0.3f) * (1 - rockShare(x, z, u, v));
+    }
+
+    /** Format 167: 0-1, how far grass grows down to the water: soft shores no sand comes to. */
+    private float turf(double x, double z, double u, double v) {
+        return smoothstep((-sandSupply(x, z, u, v) - 0.1f) / 0.3f) * (1 - rockShare(x, z, u, v));
+    }
+
+    /** Format 167: blocks the shore's own forms add: knobs and boulders on rock, dune ridges along sand, broken by blowouts. */
+    private float shoreRelief(double x, double z, double u, double v, float shore, float natural) {
+        float rock = rockShare(x, z, u, v), add = 0;
+        if (rock > 0 && natural < SEA_Y + 12)
+            add += rock * (1 - smoothstep((Math.abs(shore) - 0.05f) / 0.12f)) * (1.5f + 4 * fine(x, z, 16, 165) + 2.5f * fine(x, z, 8, 166));
+        float hill = smoothstep((natural - SEA_Y - DUNE_FOOT * shore) / 4); // a hillside coming down to the sea holds no dunes
+        float dune = shore > 0 && hill < 1 ? dunes(x, z, u, v) * (1 - hill) : 0;
+        if (dune > 0) {
+            float along = shore + 0.02f * fine(x, z, 32, 169), whole = smoothstep((noise(x, z, 32, 170) + 0.6f) / 0.4f); // blowouts cut the ridge
+            add += dune * whole * DUNE_RISE * (ridge(along, 0.085f) + 0.7f * ridge(along, 0.165f)) * (0.8f + 0.4f * fine(x, z, 16, 171));
+        }
+        return add;
+    }
+
+    private static float ridge(float at, float middle) {
+        return smoothstep(1 - Math.abs(at - middle) / 0.045f);
+    }
+
     /** From format 38: 1 inside an active volcano's crater, fading to 0 at CRATER_HEAT crater radii, where ice may lie again. */
     private float craterHeat(double x, double z) {
         float heat = 0;
@@ -1858,6 +1958,9 @@ public final class Terrain {
             double pu = wrapCells(u - fan.u) * blocksPerCell, pv = (v - fan.v) * blocksPerCell;
             if (hyp(pu, pv) < fan.radius && c.cover == Cover.GRAVEL && Math.abs(Math.atan2(pu * fan.dirV - pv * fan.dirU, pu * fan.dirU + pv * fan.dirV)) <= FAN_SPREAD) return Landform.ALLUVIAL_FAN;
         }
+        if (c.cover == Cover.ROCK) return Landform.ROCKY_SHORE;
+        if (c.cover == Cover.DUNE) return Landform.COASTAL_DUNES;
+        if (c.cover == Cover.TURF) return Landform.QUIET_SHORE;
         if (c.biome == Biome.STONY_SHORE) return Landform.SEA_CLIFF;
         if (c.biome == Biome.BEACH || c.biome == Biome.SNOWY_BEACH) return Landform.BEACH;
         if (faults && Math.abs(faultScarp(x, z, u, v, natural)) >= 2) return Landform.FAULT_SCARP;
@@ -1924,13 +2027,13 @@ public final class Terrain {
     private float surface(double x, double z, double u, double v, float[] keep) {
         float natural = cubic(groundY, u, v);
         // Cell coastlines are staircases. Near the coast, follow a gentle beach profile off the blurred mask instead.
-        float shore = cubic(land, u, v) - 0.5f, beach = SEA_Y - 1.5f + shore * (shore > 0 ? BEACH_SLOPE / beachWidth(x, z, u, v) : offshoreSlope);
+        float smoothShore = cubic(land, u, v) - 0.5f, shore = shoreKinds ? coastline(x, z, u, v, smoothShore) : smoothShore, beach = SEA_Y - 1.5f + shore * (shore > 0 ? BEACH_SLOPE / beachWidth(x, z, u, v) : offshoreSlope);
         natural = shore > 0 ? Math.max(natural, beach) : Math.min(natural, beach); // no sea pockets inland, no islets offshore
         natural = beach + smoothstep(Math.abs(shore) / 0.25f) * (natural - beach);
         float rough = detail(x, z), smooth = natural; // biomes follow the land's shape, not every bump on it
         float bend = concave ? concave(u, v, smooth) - smooth : 0; // format 118: the broad shape bent concave; the bumps on it stay
         keep[0] = concave ? Math.max(smooth + bend, Math.min(smooth, cubic(riverLevel, u, v))) : smooth; // from format 118 the bent surface, never under the river level: the base level and the stairs follow it
-        keep[1] = shore;
+        keep[1] = smoothShore; // rivers come down to the sea along the smooth coast, or they would step up and down along a ragged one
         keep[2] = rough;
         float room = hillRoom != null ? cubic(hillRoom, u, v) : Float.MAX_VALUE; // format 80: calm rock roughens only as deep as its valleys are
         float above = Math.max(0, Math.min(room, natural - SEA_Y));
@@ -1944,6 +2047,7 @@ public final class Terrain {
             natural += (zoom - 1) * HILLS * (noise(x, z, 128, 18) + 0.5f * noise(x, z, 64, 19)) * (1 + 0.02f * above) * smoothstep(above / 12);
         }
         if (landforms && Math.abs(shore) < (softBars ? 0.5f : 0.3f)) natural = coast(x, z, u, v, shore, natural);
+        if (shoreKinds && Math.abs(shore) < 0.25f) natural += shoreRelief(x, z, u, v, shore, natural);
         if (folds && natural > SEA_Y + 2) natural += foothills(x, z, u, v, natural);
         // Massifs: a range is many peaks, spurs and deep valleys, not one dome. Ridged relief at the 128-512 block
         // scale, growing with height, so plains stay calm and the highest ranges are cut the deepest.
@@ -2821,9 +2925,10 @@ public final class Terrain {
         if (spring > OASIS_MM / 2) biome = Biome.OASIS; // its own trees and grass, whatever forest the climate would grow on that water; the drier fringe takes the climate's
         if (richBiomes && water != Column.NO_WATER && water >= ground) {
             if ((inRiver || smoothCones && lakeness > SHORE_FULL) && water >= SEA_Y) biome = winterLook(u, v, temperature(u, v, water)) < 0 ? Biome.FROZEN_RIVER : Biome.RIVER; // from 42 lakes too: one water colour
-        } else if (richBiomes && !marsh && ice == Column.NO_WATER && ground <= SEA_Y + 2 && shore > -0.05f && shore < SHORE_BAND) {
-            biome = landforms && cubic(cliffy, u, v) > 0.4f ? Biome.STONY_SHORE : temperature(u, v, ground) < 0 ? Biome.SNOWY_BEACH : Biome.BEACH;
-            if (variedShores && biome == Biome.BEACH && cover == Cover.NONE && beachWidth(x, z, u, v) < 0.7f) cover = Cover.GRAVEL; // shingle on exposed headlands
+        } else if (richBiomes && !marsh && ice == Column.NO_WATER && ground <= SEA_Y + (shoreKinds ? DUNE_TOP : 2) && shore > -0.25f && shore < 0.25f) {
+            Beach look = beach(x, z, u, v, ground, shore, biome, cover);
+            biome = look.biome;
+            cover = look.cover;
         }
         if (forestVariety && cover == Cover.CLIFF && (biome == Biome.BADLANDS || biome == Biome.WOODED_BADLANDS || biome == Biome.DESERT))
             biome = Biome.ERODED_BADLANDS; // canyon walls
