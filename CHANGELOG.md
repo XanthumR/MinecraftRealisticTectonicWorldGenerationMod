@@ -8,6 +8,8 @@
   mountains. It lies there in patches that widen with depth, about as common as in vanilla (new worlds only).
 - **No thin rock fins between rivers**: where two rivers run close together before they meet, the strip of land between them
   is a low rounded spur falling to the junction instead of a tall, thin wall of rock (new worlds only).
+- **Canyons that feel like canyons**: the land round a canyon now rises while its river saws down through it, as at the Grand
+  Canyon, so they stand about twice as deep between steeper, stepped walls. The rest of the land stays as it was (new worlds only).
 - **Shores with character**: hard coasts break into rocky points, coves, tide pools and small islets, beaches with much sand
   pile up into grassy dunes, and where no sand arrives the grass runs down to the water. Every beach was one smooth strip of
   sand before (new worlds only).

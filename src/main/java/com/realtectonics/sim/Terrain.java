@@ -98,6 +98,7 @@ public final class Terrain {
     static final float BASE_GRADE = 0.1f;  // format 46: blocks the lowest allowed ground rises per block away from a river's bank
     static final float SPUR_ROUND = 140;   // format 150: blocks between two rivers' banks at which the rounded ridge between them stands as tall as it is wide
     static final float SPUR_FULL = 64, SPUR_REACH = 96; // blocks between the banks up to which a ridge is worn so, fading out by SPUR_REACH
+    static final float CANYON_SPUR = 128;  // format 168: SPUR_REACH between two canyons, worn in full up to SPUR_REACH: their walls are taller
     static final float SPUR_OPPOSITE = 0.2f; // minus the cosine between the ways to the two rivers above which they lie either side; worn in full 0.4 past it
     static final float BASE_FULL = 16, BASE_FADE = 32; // format 61: blocks from the bank the base level holds fully, then fades out over
     static final float CRATER_HEAT = 2.5f;            // format 38: craters' radii from an active vent within which its heat keeps ice off
@@ -274,6 +275,11 @@ public final class Terrain {
     static final float ATOLL_SHARE = 0.4f;             // reef ring radius, as a share of the old volcano's footprint
     static final float REEF_HALF = 5, REEF_FRONT = 12; // blocks: half width of the reef crest, and of its steep outer face
     static final float CLIFF_METRES = 250, CLIFF_HEIGHT = 30;   // hard coasts above this get cliffs up to this many blocks
+    static final float CANYON_RISE = 2f, CANYON_RISE_MAX = 50; // format 168: how far the plateau rose round a canyon, times the canyon's depth; at most, blocks
+    static final int CANYON_RISE_REACH = 6;  // cells from a canyon's river over which that rise fades out
+    static final float CANYON_HANG = 10;     // blocks a cell a side creek, lifted with the plateau, saws down to its canyon at most
+    static final float GORGE_WALL = 0.5f;    // the same for a steep reach's gorge (none before 168: straight up)
+    static final float CANYON_WALL = 0.8f;   // blocks of wall per block of depth (1.5 before 168)
     static final float WANDER_SOFT = 0.15f, WANDER_HARD = 0.32f; // format 167: land-mask units (about 100 blocks each) points and coves reach out and in, on soft and hard rock
     static final float DUNE_RISE = 5, DUNE_END = 0.21f; // format 167: blocks a coastal dune ridge stands; land-mask units inland the dunes end
     static final float DUNE_FOOT = 30, DUNE_SLOPE = 70; // format 167: blocks per land-mask unit the land under dunes rises at most, and the dunes' own tops
@@ -435,6 +441,7 @@ public final class Terrain {
     public final boolean tallJungles;     // the wet tropics tall jungle, opening out as the rain thins or the dry season lengthens (Biome.wetTropics): format 156
     public final boolean dryUplands;      // dry high ground grows its own climate's vegetation (Biome.upland), not windswept hills everywhere: format 158
     private final boolean outletRims;     // a lake keeps a rim, falling steeply, on the banks of a river running out below it: format 163
+    private final boolean deepCanyons;    // the plateau round a canyon raised while its river saws down, steeper walls: format 168
     private final boolean shoreKinds;     // shores by their rock and sand: ragged rocky points with coves, dunes, grass to the water: format 167
     private final float[] rocky;          // format 167: per cell, blurred: how hard the rock at the coast is, 0-1
     private final boolean lakeSills;      // a lake's floor rises to a rock sill at its edge, where its river may fall away below it: format 165
@@ -494,6 +501,7 @@ public final class Terrain {
     private final boolean[] glacialHead, glacialEnd; // per cell: where an Ice Age glacier began, and where it ended
     private final CellMap<Horn> hornsByCell = new CellMap<>();
     private final float[] cliffy, barriers; // per cell, blurred: hard high coasts that end in cliffs, soft low ones with barrier islands
+    private final float[] raised;        // per cell: blocks the land rose round a canyon; null before format 168
     private final float[] riverLevel;    // per cell: river water level in blocks; below the ground where a dry upland's river cut a canyon
     private float[] plateauTop;          // format 127: per cell, the highest smooth land within PLATEAU_REACH cells: its caprock's level; null before
     private float[] footY, topY;         // format 118: per cell, the lowest river level and the highest land within CONCAVE_REACH cells; null before
@@ -664,6 +672,7 @@ public final class Terrain {
         outletRims = data.format >= 163;
         lakeSills = data.format >= 165;
         shoreKinds = data.format >= 167;
+        deepCanyons = data.format >= 168;
         ruggedRock = data.format >= 122;
         jaggedCrests = data.format >= 123;
         bareCrests = data.format >= 124;
@@ -801,6 +810,7 @@ public final class Terrain {
         originY = spawnCell / w;
         riverLevel = groundY.clone();
         if (landforms) canyons();
+        raised = deepCanyons ? raiseCanyons() : null;
         if (concave) feet();
         if (oneCliff) plateauTops();
         cliffy = new float[w * h];
@@ -1935,7 +1945,7 @@ public final class Terrain {
         }
         boolean gorge = landforms && drop >= GORGE_MIN, canyon = landforms && !gorge && river.incision > 3, wetGorge = canyon && wetGorges && data.precipitation[river.cell] >= CANYON_RAIN;
         if (wet && !gorge && landforms && river.widened(BRAID_WIDTH).edge <= 0 && c.cover == Cover.GRAVEL) return Landform.BRAIDED_RIVER;
-        float bank = gorge ? 4 + 1.2f * river.half : wetGorge ? WET_GORGE_BANK + river.half + river.incision : canyon ? 12 + 2 * river.half + 1.5f * river.incision : BANK_WIDTH;
+        float bank = gorge ? gorgeBank(river) : wetGorge ? WET_GORGE_BANK + river.half + river.incision : canyon ? canyonBank(river) : BANK_WIDTH;
         if (river.edge < bank && gorge) return Landform.GORGE;
         if (river.edge < bank && canyon) return wetGorge ? Landform.WET_GORGE : Landform.CANYON;
         if (wet) return river.edge > 0 ? Landform.LAKE : lowland(u, v) > 0.5f ? Landform.MEANDER : Landform.RIVER;
@@ -2307,7 +2317,8 @@ public final class Terrain {
      * land. Only raises the ground, by at most a step, so it opens no pit, and the rock bands in the cliffs stay level.
      */
     private float tableland(double x, double z, double u, double v, float natural, float smooth) {
-        float share = cubic(sediment, u, v) * smoothstep((smooth - SEA_Y - TABLE_LOW) / (TABLE_HIGH - TABLE_LOW));
+        float up = rise(u, v); // format 168: the beds rose with the land round a canyon, or the next one stood along its rim as a thin wall
+        float share = cubic(sediment, u, v) * smoothstep((smooth - up - SEA_Y - TABLE_LOW) / (TABLE_HIGH - TABLE_LOW));
         // Format 107: over a dome the beds are bowed up by all it rose, far more than the worn land kept, so the land
         // cuts across them: each hard bed stands as a ridge dipping away from the core (a hogback), the soft beds
         // between as valleys, in rings round the granite core where the beds are worn through.
@@ -2326,7 +2337,7 @@ public final class Terrain {
         share *= 1 - ring; // bowed beds, not flat benches
         if (share <= 0.01f) return natural;
         share *= (1 - smoothstep(cubic(lakes, u, v) / 0.3f)) * (1 - smoothstep((natural - smooth - tableStep / 2) / (tableStep / 2)));
-        float dip = SEA_Y + tableStep * fine(x, z, 2048, 81), bed = (natural - dip) / tableStep, k = (float) Math.floor(bed);
+        float dip = SEA_Y + up + tableStep * fine(x, z, 2048, 81), bed = (natural - dip) / tableStep, k = (float) Math.floor(bed);
         float stair = dip + (k + smoothstep((bed - k) / TABLE_RISER)) * tableStep;
         float raise = share * Math.clamp(stair - natural, 0, tableStep);
         // Format 127: hard and soft beds. A real layer cake is not one rock repeated: thick hard beds (sandstones: the
@@ -2334,7 +2345,7 @@ public final class Terrain {
         // faint ledges. Each bed k (the same bed all along the plateau) is hard with CLIFF_SHARE's chance; a soft one keeps
         // CLIFF_LEDGES of its step. Uneven stairs, not even ones.
         // The topmost bed under a plateau's land is its caprock, always hard: the plateau stands because of it.
-        boolean caprock = oneCliff && k + 1 == (float) Math.floor((cubic(plateauTop, u, v) - dip) / tableStep);
+        boolean caprock = oneCliff && k + 1 == (float) Math.floor((cubic(plateauTop, u, v) + up - dip) / tableStep);
         return oneCliff ? natural + raise * (caprock || hash01((int) k * 0x2C1B3C6D + 913) < CLIFF_SHARE ? 1 : CLIFF_LEDGES) : natural + raise;
     }
 
@@ -2367,10 +2378,10 @@ public final class Terrain {
     private float butteShare(double x, double z, double u, double v, float smooth, float[] cap) {
         float share = cubic(sediment, u, v) * (1 - smoothstep(cubic(lakes, u, v) / 0.3f));
         if (share <= 0.01f) return 0;
-        float e = BUTTE_REACH, hi = Math.max(Math.max(cubic(groundY, u + e, v), cubic(groundY, u - e, v)), Math.max(cubic(groundY, u, v + e), cubic(groundY, u, v - e)));
+        float e = BUTTE_REACH, hi = Math.max(Math.max(unraised(u + e, v), unraised(u - e, v)), Math.max(unraised(u, v + e), unraised(u, v - e))) + rise(u, v); // land raised round a canyon (168) is no cliff: buttes stood along its rim as a wall
         float near = smoothstep((hi - smooth - tableStep) / tableStep); // a cliff a bed or more tall stands within reach
         if (near <= 0) return 0;
-        float dip = SEA_Y + tableStep * fine(x, z, 2048, 81); // the beds as tableland lays them
+        float dip = SEA_Y + rise(u, v) + tableStep * fine(x, z, 2048, 81); // the beds as tableland lays them
         cap[0] = dip + (float) Math.floor((hi - dip) / tableStep) * tableStep; // the plateau's caprock: the highest bed top under its land
         float n = fine(x, z, 64, 160) + 0.5f * fine(x, z, 32, 161);
         return share * Math.min(1, 2 * near) * smoothstep((n - BUTTE_RARE - 0.3f * (1 - near)) / BUTTE_EDGE); // sharp: cliffs round the cap
@@ -2619,9 +2630,9 @@ public final class Terrain {
             gorge = drop >= GORGE_MIN;
             canyon = !gorge && river.incision > 3;
             wetGorge = canyon && wetGorges && data.precipitation[river.cell] >= CANYON_RAIN;
-            if (gorge) bank = 4 + 1.2f * river.half;   // narrow, walls straight up from the water
+            if (gorge) bank = gorgeBank(river);   // narrow, walls straight up from the water
             if (canyon) bank = wetGorge ? WET_GORGE_BANK + river.half + river.incision // steep and even: rain keeps no layered steps
-                    : 12 + 2 * river.half + 1.5f * river.incision; // wide, stepping down in benches
+                    : canyonBank(river); // wide, stepping down in benches
         }
         if (riverValleys && river != NO_RIVER && river.edge > 0 && surface >= SEA_Y && !inFjord && natural >= SEA_Y - 1) ground = heldBank(ground, surface, river.edge); // not a fjord or the sea floor: they filled with land
         // Alluvial fans: where a stream leaves its mountain valley for the dry plain it drops its gravel in a cone.
@@ -2697,7 +2708,7 @@ public final class Terrain {
                     : organic ? bedDepth(x, z, river.edge + river.half, river.half) : (int) Math.min(5, river.half / 4)));
         else if (openMouths && !inFjord && river.edge < BANK_WIDTH && ground == SEA_Y - 1) ground = SEA_Y - 2;
 
-        if (wornSpurs && water == Column.NO_WATER && !inFjord && river.edge > 0 && river.edge < SPUR_REACH / 2 && surface >= SEA_Y - 1 && ground > SEA_Y) {
+        if (wornSpurs && water == Column.NO_WATER && !inFjord && river.edge > 0 && river.edge < (deepCanyons && canyon ? CANYON_SPUR : SPUR_REACH) / 2 && surface >= SEA_Y - 1 && ground > SEA_Y) {
             int worn = spur(x, z, u, v, river, ground, surface);
             if (worn < ground - 2 && cover == Cover.CLIFF) cover = Cover.NONE; // soil on the rounded slope
             ground = worn;
@@ -3059,10 +3070,12 @@ public final class Terrain {
         River far = nearestRiver(ru, rv, (byte) 0, WILD_CREEK_AREA, to).widened(1 + 0.5f * low);
         if (far != NO_RIVER && (data.ice[far.cell] != 0 || seasons && seasonalFloods(far)) && far.top - far.bottom < GORGE_MIN) far = far.widened(BRAID_WIDTH); // as column() draws it
         float near = river.edge, other = Math.max(0, far.edge), wide = near + other;
-        if (far == NO_RIVER || wide >= SPUR_REACH) return ground;
+        boolean deep = deepCanyons && river.incision > 3;
+        float full = deep ? SPUR_REACH : SPUR_FULL, reach = deep ? CANYON_SPUR : SPUR_REACH;
+        if (far == NO_RIVER || wide >= reach) return ground;
         float worn = (surface * other + Math.max(far.y, SEA_Y - 1) * near) / wide + 4 * near * other / SPUR_ROUND;
         if (worn >= ground) return ground;
-        float share = (1 - smoothstep((wide - SPUR_FULL) / (SPUR_REACH - SPUR_FULL))) * smoothstep((float) (-(to[0] * to[2] + to[1] * to[3]) - SPUR_OPPOSITE) / 0.4f)
+        float share = (1 - smoothstep((wide - full) / (reach - full))) * smoothstep((float) (-(to[0] * to[2] + to[1] * to[3]) - SPUR_OPPOSITE) / 0.4f)
                 * (1 - smoothstep(cubic(lakes, u, v) / 0.02f)); // not a lake's rim: it holds the water in
         return Math.min(ground, heldBank(Math.round(ground + (worn - ground) * share), surface, near)); // never under the nearer river's water
     }
@@ -3151,8 +3164,11 @@ public final class Terrain {
         float[] rows = new float[w * h];
         plateauTop = new float[w * h];
         for (int g = 0; g < w * h; g++) {
-            float hi = groundY[g];
-            for (int d = -PLATEAU_REACH; d <= PLATEAU_REACH; d++) hi = Math.max(hi, groundY[Math.floorMod(g % w + d, w) + g / w * w]);
+            float hi = 0;
+            for (int d = -PLATEAU_REACH; d <= PLATEAU_REACH; d++) {
+                int c = Math.floorMod(g % w + d, w) + g / w * w;
+                hi = Math.max(hi, groundY[c] - (raised == null ? 0 : raised[c])); // as before a canyon raised it
+            }
             rows[g] = hi;
         }
         for (int g = 0; g < w * h; g++) {
@@ -3254,6 +3270,83 @@ public final class Terrain {
             }
             riverLevel[g] = level;
         }
+    }
+
+    /** Blocks from a steep reach's water to its gorge's rim. From format 168 wider the deeper: 60 blocks straight up left thin blades between channels. */
+    private float gorgeBank(River river) {
+        return 4 + 1.2f * river.half + (deepCanyons ? GORGE_WALL * river.incision : 0);
+    }
+
+    /** Blocks from a dry canyon's water to its rim: wide, stepping down in benches. */
+    private float canyonBank(River river) {
+        return 12 + 2 * river.half + (deepCanyons ? CANYON_WALL : 1.5f) * river.incision;
+    }
+
+    /**
+     * Format 168: the Grand Canyon is deep because its plateau rose while the river held its level and sawed down. canyons()
+     * only cuts, never under the sea, so on low plateaus a canyon was ~10 blocks deep, 25 a deep one, and read as a terraced
+     * valley (the user: "it doesnt feel like a canyon in game"). Now the land round each canyon rises by its depth times
+     * CANYON_RISE, easing out over CANYON_RISE_REACH cells; the rivers keep their level, side creeks ride up with the land
+     * and saw down to the canyon near its rim. Lakes, ice and the coast stay where they are. Returns each cell's rise.
+     */
+    private float[] raiseCanyons() {
+        float[] rise = new float[w * h];
+        for (int g = 0; g < w * h; g++) {
+            float cut = groundY[g] - riverLevel[g];
+            if (cut <= 6 || !Float.isNaN(lakeY[g])) continue; // a real canyon, not a river between low banks
+            float up = Math.min(CANYON_RISE_MAX, CANYON_RISE * cut) * smoothstep((cut - 6) / 8);
+            for (int dy = -CANYON_RISE_REACH; dy <= CANYON_RISE_REACH; dy++)
+                for (int dx = -CANYON_RISE_REACH; dx <= CANYON_RISE_REACH; dx++) {
+                    int y = g / w + dy;
+                    if (y < 0 || y >= h) continue;
+                    int c = cell(g % w + dx, y);
+                    rise[c] = Math.max(rise[c], up * (1 - smoothstep((float) (Math.hypot(dx, dy) - 1.5) / (CANYON_RISE_REACH - 1.5f))));
+                }
+        }
+        for (int pass = 0; pass < 2; pass++) blur3x3(rise);
+        Integer[] byHeight = new Integer[w * h];
+        for (int g = 0; g < w * h; g++) {
+            byHeight[g] = g;
+            double near = 9; // cells to the nearest lake, ice or sea
+            for (int dy = -4; rise[g] > 0 && dy <= 4; dy++)
+                for (int dx = -4; dx <= 4; dx++) {
+                    int y = g / w + dy;
+                    if (y < 0 || y >= h) continue;
+                    int c = cell(g % w + dx, y);
+                    if (data.metres[c] < 0 || !Float.isNaN(lakeY[c]) || data.ice[c] != 0) near = Math.min(near, Math.hypot(dx, dy));
+                }
+            rise[g] *= smoothstep((float) (near - 1.5) / 2.5f);
+        }
+        Arrays.sort(byHeight, (a, b) -> Float.compare(groundY[a], groundY[b])); // receivers mostly come first
+        float[] cap = new float[w * h], creek = new float[w * h], old = riverLevel.clone();
+        Arrays.fill(cap, Float.MAX_VALUE);
+        for (int i = w * h - 1; i >= 0; i--) { // down the rivers: a creek rides up with the land, never over the water it comes from
+            int g = byHeight[i], r = data.receiver[g];
+            creek[g] = (1 - smoothstep((data.flow[g] - CREEK_AREA) / (5 * CREEK_AREA))) * (1 - smoothstep((groundY[g] - old[g] - 3) / 5));
+            cap[g] = Math.min(cap[g], old[g] + rise[g] * creek[g]);
+            if (r >= 0) cap[r] = Math.min(cap[r], cap[g]);
+        }
+        for (int g : byHeight) { // and back up: it saws down to the canyon over a few cells, to join its river at its level (hanging over it, it spilled on the banks)
+            int r = data.receiver[g];
+            if (r >= 0 && cap[g] > old[g]) riverLevel[g] = Math.max(old[g], Math.min(cap[g], riverLevel[r] + Math.max(old[g] - old[r], CANYON_HANG * creek[r])));
+        }
+        for (int g = 0; g < w * h; g++) groundY[g] += rise[g];
+        return rise;
+    }
+
+    /** Blocks the smooth land rose here round a canyon (format 168), and its height without that. */
+    private float rise(double u, double v) {
+        return raised == null ? 0 : bilinear(raised, u, v);
+    }
+
+    private float unraised(double u, double v) {
+        return cubic(groundY, u, v) - rise(u, v);
+    }
+
+    /** The height the climate goes by: the land's before its canyon raised it, so the biomes stay as they were. */
+    private float climateY(double u, double v, float y) {
+        float up = rise(u, v);
+        return up <= 0 ? y : Math.max(y - up, Math.min(y, cubic(groundY, u, v) - up));
     }
 
     /**
@@ -3858,7 +3951,7 @@ public final class Terrain {
 
     /** 0 in the hills, rising to 1 on the coastal plain. */
     private float lowland(double u, double v) {
-        return lowlandRivers ? Math.clamp(1 - (cubic(groundY, u, v) - SEA_Y) / LOWLAND_BLOCKS, 0, 1) : 0;
+        return lowlandRivers ? Math.clamp(1 - (unraised(u, v) - SEA_Y) / LOWLAND_BLOCKS, 0, 1) : 0;
     }
 
     /** Cells a wild river wanders off its course at (x, z), along one axis (its noise salts): meanders, then its twists. */
@@ -4264,6 +4357,7 @@ public final class Terrain {
 
     /** banks: mm of rain a river's groundwater stands in for. */
     private Biome biome(double x, double z, double u, double v, float y, float banks) {
+        y = climateY(u, v, y);
         float t = localTemperature(x, z, u, v, y), rain = bilinear(data.precipitation, u, v) + banks, rainAndBanks = rain;
         if (organic) rain *= 1 + 0.12f * noise(x, z, 256, 24) + 0.06f * noise(x, z, 64, 25);
         float swing = seasons ? bilinear(data.amplitude, u, v) : 0, summer = seasons ? bilinear(data.summerRain, u, v) : 0;
@@ -4344,7 +4438,7 @@ public final class Terrain {
     public float snowTemperature(int realX, int realZ, float y) {
         double x = realX / (double) zoom, z = realZ / (double) zoom;
         double u = warpU(x, z), v = warpV(x, z);
-        return winterLook(u, v, localTemperature(x, z, u, v, y));
+        return winterLook(u, v, localTemperature(x, z, u, v, climateY(u, v, y)));
     }
 
     /**
