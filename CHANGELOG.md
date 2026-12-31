@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.8 (2026-12-30)
 
 - **WWOO's forests are back (Fabric)**: with William Wythers' Overhauled Overworld 2.7 jungles stood without trees and other
   forests were thin; its own trees grow there again (also in existing worlds, on land not visited yet).
