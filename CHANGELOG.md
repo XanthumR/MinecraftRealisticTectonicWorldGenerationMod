@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.8 (2026-12-30)
 
 - **Rarer sculk and ancient cities**: the deep dark no longer fills the whole deepslate layer under high inland country and
   mountains. It lies there in patches that widen with depth, about as common as in vanilla (new worlds only).
