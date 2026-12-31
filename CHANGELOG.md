@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.8 (2026-12-31)
 
 - **Geyser basins**: like Yellowstone's, on the floor of supervolcano calderas: a great spring ringed in green, yellow, orange
   and brown, small hot pools and geyser cones on a white mineral flat. With Vanilla Backport the vents are its potent sulfur, so
@@ -8,9 +8,6 @@
 - **Natural sea stacks**: the rock pillars off high cliffs were flat-topped towers with sheer walls; now they have a broad foot,
   narrow upward and end in a broken top, and thin ones are worn low (new worlds only).
 - **Hot springs bubble**: their soul sand did nothing until a block beside it changed (also in existing worlds, on new land).
-
-## 0.1.8 (2026-12-31)
-
 - **Create's rocks in the geology**: with the Create mod installed, its rocks are part of the rock layers. Limestone lies in
   lowland basins, crimsite around banded iron ore, asurine in zinc beds in the limestone, veridium in copper beds of volcanic
   ranges, ochrum in gold veins near active volcanoes and scoria between lava flows (new worlds only).
