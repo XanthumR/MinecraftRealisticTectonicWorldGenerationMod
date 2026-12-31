@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.8 (2026-12-31)
 
 - **Create's rocks in the geology**: with the Create mod installed, its rocks are part of the rock layers. Limestone lies in
   lowland basins, crimsite around banded iron ore, asurine in zinc beds in the limestone, veridium in copper beds of volcanic
@@ -8,9 +8,6 @@
   Removing Create later turns those rocks into air, as with any mod's blocks.
 - **Fixed a freeze when opening a second world** (NeoForge): opening another world, or the same one again, without restarting
   the game could leave new chunks unable to generate and the game stuck: no block could be broken or dropped.
-
-## 0.1.8 (2026-12-30)
-
 - **Rarer sculk and ancient cities**: the deep dark no longer fills the whole deepslate layer under high inland country and
   mountains. It lies there in patches that widen with depth, about as common as in vanilla (new worlds only).
 - **No thin rock fins between rivers**: where two rivers run close together before they meet, the strip of land between them
