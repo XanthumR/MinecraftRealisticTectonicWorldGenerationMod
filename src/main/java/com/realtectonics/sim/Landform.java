@@ -4,6 +4,7 @@ package com.realtectonics.sim;
 public enum Landform {
     HOT_SPRING("Hot spring", "Rain sinks to the hot rock under a young volcano and rises again as steaming water. The pale rim is sinter, minerals it left behind."),
     TRAVERTINE("Travertine terraces", "Hot water rises along a fault through limestone and drops the lime it dissolved, building pools like steps."),
+    GEYSER_BASIN("Geyser basin", "Magma left under a collapsed supervolcano heats the groundwater. It rises again here, builds a white crust of the silica it carried, and bacteria colour the runoff."),
     FAIRY_CHIMNEY("Fairy chimneys", "Rain cut into soft tuff from a giant eruption. Harder rock on top shielded the pillars under it."),
     CENOTE("Cenote", "Rain dissolved the limestone from below until the roof of a cave fell in, down to the groundwater."),
     OASIS("Oasis", "Groundwater comes to the surface here in the middle of the desert, and plants crowd round it."),

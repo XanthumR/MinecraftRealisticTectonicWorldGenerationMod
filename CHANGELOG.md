@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **Geyser basins**: like Yellowstone's, on the floor of supervolcano calderas: a great spring ringed in green, yellow, orange
+  and brown, small hot pools and geyser cones on a white mineral flat. With Vanilla Backport the vents are its potent sulfur, so
+  the pools steam and the geysers erupt; without it they bubble (new worlds only).
+- **Hot springs bubble**: their soul sand did nothing until a block beside it changed (also in existing worlds, on new land).
+
 ## 0.1.8 (2026-12-31)
 
 - **Create's rocks in the geology**: with the Create mod installed, its rocks are part of the rock layers. Limestone lies in
