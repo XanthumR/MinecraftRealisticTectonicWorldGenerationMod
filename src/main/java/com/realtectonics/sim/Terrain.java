@@ -194,7 +194,7 @@ public final class Terrain {
     static final float VEIN_REACH = 0.6f, VEIN_HALF = 0.025f; // of the cone's radius: where an erupting volcano's veins reach; their half width in noise units (~2 blocks)
     static final int KIMBERLITE_GRID = 1024; // real blocks between kimberlite sites (each may hold one pipe)
     static final float KIMBERLITE_SHARE = 0.3f, PIPE_RADIUS = 5; // share of craton sites with a pipe; real blocks: the narrowest pipe's radius at the surface (up to 9)
-    static final float IRON_FIELD = 0.4f, COAL_FIELD = 0.35f, LAPIS_FIELD = 0.45f; // noise over which craton, basin and orogen rock holds its ore beds
+    static final float IRON_FIELD = 0.4f, COAL_FIELD = 0.35f, LAPIS_FIELD = 0.45f, COPPER_FIELD = 0.15f; // noise over which craton, basin, orogen and (format 169) arc rock holds its ore beds
     static final int PLACER_CELLS = 24;     // cells downstream of a gold deposit its river carries gold
     static final float PLACER_GOLD = 0.04f; // share of the bed's blocks that are gold just below the deposit, thinning out downstream
     static final float TRAV_POOL = 4, TRAV_TOL = 4; // real blocks: each pool's length down the slope; most the land may stand off its pool's level, or the site gets none
@@ -441,6 +441,7 @@ public final class Terrain {
     public final boolean tallJungles;     // the wet tropics tall jungle, opening out as the rain thins or the dry season lengthens (Biome.wetTropics): format 156
     public final boolean dryUplands;      // dry high ground grows its own climate's vegetation (Biome.upland), not windswept hills everywhere: format 158
     private final boolean outletRims;     // a lake keeps a rim, falling steeply, on the banks of a river running out below it: format 163
+    public final boolean createRocks;     // the Create mod's limestone, scoria and ore rocks in the strata, where it is installed: format 169
     private final boolean deepCanyons;    // the plateau round a canyon raised while its river saws down, steeper walls: format 168
     private final boolean shoreKinds;     // shores by their rock and sand: ragged rocky points with coves, dunes, grass to the water: format 167
     private final float[] rocky;          // format 167: per cell, blurred: how hard the rock at the coast is, 0-1
@@ -673,6 +674,7 @@ public final class Terrain {
         lakeSills = data.format >= 165;
         shoreKinds = data.format >= 167;
         deepCanyons = data.format >= 168;
+        createRocks = data.format >= 169;
         ruggedRock = data.format >= 122;
         jaggedCrests = data.format >= 123;
         bareCrests = data.format >= 124;
@@ -1391,7 +1393,9 @@ public final class Terrain {
         }
         Deposits.Ore bed = switch (c.rock()) {
             case CRATON -> fine(sx, sz, 2048, 98) > IRON_FIELD ? Deposits.Ore.IRON : Deposits.Ore.NONE;
-            case BASIN -> fine(sx, sz, 2048, 99) > COAL_FIELD ? Deposits.Ore.COAL : Deposits.Ore.NONE;
+            case BASIN -> fine(sx, sz, 2048, 99) > COAL_FIELD ? Deposits.Ore.COAL
+                    : createRocks && fine(sx, sz, 2048, 99) < -COAL_FIELD ? Deposits.Ore.ZINC : Deposits.Ore.NONE; // hot brines left zinc in limestone (the Mississippi valley)
+            case ARC -> createRocks && fine(sx, sz, 2048, 170) > COPPER_FIELD ? Deposits.Ore.COPPER : Deposits.Ore.NONE; // sulphide beds from sea-floor vents (Kuroko, Cyprus)
             case OROGEN -> fine(sx, sz, 1024, 100) > LAPIS_FIELD ? Deposits.Ore.LAPIS : Deposits.Ore.NONE;
             default -> Deposits.Ore.NONE;
         };
