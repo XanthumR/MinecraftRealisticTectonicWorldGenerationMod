@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **Create's rocks in the geology**: with Create Fly installed, its rocks are part of the rock layers. Limestone lies in
+  lowland basins, crimsite around banded iron ore, asurine in zinc beds in the limestone, veridium in copper beds of volcanic
+  ranges, ochrum in gold veins near active volcanoes and scoria between lava flows (new worlds only).
+  Removing Create later turns those rocks into air, as with any mod's blocks.
+
 ## 0.1.8 (2026-12-30)
 
 - **WWOO's forests are back (Fabric)**: with William Wythers' Overhauled Overworld 2.7 jungles stood without trees and other

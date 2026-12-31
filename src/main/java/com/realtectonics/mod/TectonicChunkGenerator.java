@@ -184,7 +184,8 @@ public final class TectonicChunkGenerator extends NoiseBasedChunkGenerator {
             {Blocks.LAPIS_ORE.defaultBlockState(), Blocks.DEEPSLATE_LAPIS_ORE.defaultBlockState()},
             {Blocks.REDSTONE_ORE.defaultBlockState(), Blocks.DEEPSLATE_REDSTONE_ORE.defaultBlockState()},
             {TUFF, TUFF},           // kimberlite's blue ground
-            {CALCITE, CALCITE}};    // a vein's quartz
+            {CALCITE, CALCITE},     // a vein's quartz
+            {STONE, STONE}};        // zinc: only Create's stained rock (format 169), never placed as ore
     /** Format 92: vanilla's ores, of which only ORE_KEEP stay outside the deposits; emerald is mountain-only already. */
     private static final java.util.Set<net.minecraft.world.level.block.Block> THINNED = new java.util.HashSet<>();
     static {
@@ -203,7 +204,7 @@ public final class TectonicChunkGenerator extends NoiseBasedChunkGenerator {
         super(biomes, settings);
         this.planet = planet;
         this.carver = new NoiseBasedChunkGenerator(biomes, settings);
-        generationSettingsGetter = TectonicChunkGenerator::decoration; // made writable in realtectonics.classtweaker
+        generationSettingsGetter = this::decoration; // made writable in realtectonics.classtweaker
         // vanilla's own list, but of our decoration: a feature not in it (our copies of WWOO's marker disks) crashes the chunk
         featuresPerStep = com.google.common.base.Suppliers.memoize(() -> net.minecraft.world.level.biome.FeatureSorter.buildFeaturesPerStep(
                 List.copyOf(biomes.possibleBiomes()), b -> decoration(b).features(), true));
@@ -220,8 +221,8 @@ public final class TectonicChunkGenerator extends NoiseBasedChunkGenerator {
      * tepuis are stamps where the planet has its own. WWOO's trees (but its mesa pines), plants (but its badlands berries), rocks and decor stay.
      * Only the per-chunk lookup changes: the step indices, so other features' seeds, stay.
      */
-    private static BiomeGenerationSettings decoration(Holder<net.minecraft.world.level.biome.Biome> biome) {
-        return DECORATION.computeIfAbsent(biome, b -> {
+    private BiomeGenerationSettings decoration(Holder<net.minecraft.world.level.biome.Biome> biome) {
+        return decoration.computeIfAbsent(biome, b -> {
             BiomeGenerationSettings s = b.value().getGenerationSettings();
             BiomeGenerationSettings.PlainBuilder out = new BiomeGenerationSettings.PlainBuilder();
             s.getCarvers().forEach(out::addCarver);
@@ -232,7 +233,9 @@ public final class TectonicChunkGenerator extends NoiseBasedChunkGenerator {
         });
     }
 
-    private static final Map<Holder<net.minecraft.world.level.biome.Biome>, BiomeGenerationSettings> DECORATION = new ConcurrentHashMap<>();
+    // Per generator, so per world: NeoForge's holders are equal by name, and a static map gave the second world opened in one
+    // game the first one's features, which its own list doesn't know: its new chunks failed and the server hung on them.
+    private final Map<Holder<net.minecraft.world.level.biome.Biome>, BiomeGenerationSettings> decoration = new ConcurrentHashMap<>();
 
     /**
      * WWOO 2.7's region markers: each biome's `placer/` disks swap the bedrock (and the two layers over it) for a block that
@@ -428,6 +431,7 @@ public final class TectonicChunkGenerator extends NoiseBasedChunkGenerator {
                 int open = Integer.MAX_VALUE; // lowest y of the cave open straight up from here
                 if (terrain.openCaves && caveTop == c.ground())
                     for (int y = caveTop; y > minY + Caves.FLOOR && caveField.air(lx, y, lz, c.ground() - y, false); y--) open = y;
+                CreateRocks create = createRocks();
                 BlockState solidState = BEDROCK;
                 LevelChunkSection section = null;
                 int sectionIndex = -1;
@@ -445,7 +449,8 @@ public final class TectonicChunkGenerator extends NoiseBasedChunkGenerator {
                             : SNOW;
                     if (lode != null && y > minY && (y < c.ground() - 4 || y >= c.ground() - 1 && y <= c.ground())) { // ore in the rock, gold in a river's bed
                         Deposits.Ore o = Deposits.ore(lode, y, c.ground(), layerHash(c, y), oreHash(x0 + lx, y, z0 + lz));
-                        if (o != Deposits.Ore.NONE) state = ORE_BLOCKS[o.ordinal()][y < 0 || state == DEEPSLATE ? 1 : 0];
+                        if (create != null && (o == Deposits.Ore.NONE || o == Deposits.Ore.QUARTZ)) state = create.stained(Deposits.stain(lode, y, c.ground(), layerHash(c, y)), state);
+                        else if (o != Deposits.Ore.NONE) state = ORE_BLOCKS[o.ordinal()][y < 0 || state == DEEPSLATE ? 1 : 0];
                     }
                     if (y <= caveTop && y > minY + Caves.FLOOR && caveField.air(lx, y, lz, c.ground() - y, y < open)) state = y < Caves.LAVA_BELOW ? LAVA : AIR;
                     else if (y <= c.ground()) {
@@ -883,16 +888,53 @@ public final class TectonicChunkGenerator extends NoiseBasedChunkGenerator {
         return Math.sin(y * 0.3 + 2.5 * Math.sin(x * 0.11) * Math.sin(z * 0.13)) < -0.75 ? sulfur[1] : sulfur[0];
     }
 
+    /**
+     * Format 169: the Create mod's rocks, where it is installed (Create Fly on Fabric has the same names), as part of the
+     * geology instead of only its own rare blobs: limestone beds in the basins, scoria between a volcano's lava flows, and
+     * its ore-bearing rocks as the barren rock of our deposits (Deposits.stain): crimsite (iron) in the banded iron beds,
+     * veridium (copper) in arc rock's sulphide beds and porphyry stocks, ochrum (gold) in the stocks' cores and in veins,
+     * asurine (zinc) in limestone basins and, as at Broken Hill, the marble's lapis beds. Null without Create. Looked up at first use, once the blocks are registered.
+     */
+    private record CreateRocks(BlockState crimsite, BlockState veridium, BlockState ochrum, BlockState asurine, BlockState[] basin, BlockState[] volcanic,
+                               java.util.Set<net.minecraft.world.level.block.Block> all) {
+        static final CreateRocks FOUND = find();
+
+        private static CreateRocks find() {
+            BlockState[] b = new BlockState[6];
+            String[] names = {"crimsite", "veridium", "ochrum", "asurine", "limestone", "scoria"};
+            java.util.Set<net.minecraft.world.level.block.Block> all = new java.util.HashSet<>();
+            for (int i = 0; i < b.length; i++) {
+                var block = BuiltInRegistries.BLOCK.getOptional(Identifier.fromNamespaceAndPath("create", names[i]));
+                if (block.isEmpty()) return null;
+                all.add(block.get());
+                b[i] = block.get().defaultBlockState();
+            }
+            BlockState[] basin = STONE_BASIN_LAYERS.clone(), volcanic = VOLCANIC_LAYERS.clone();
+            basin[2] = basin[3] = b[4]; // the calcite and one stone bed: 5 of 7 stay stone, for the ores
+            volcanic[5] = b[5];         // one of the two tuffs
+            return new CreateRocks(b[0], b[1], b[2], b[3], basin, volcanic, all);
+        }
+
+        BlockState stained(Deposits.Ore metal, BlockState plain) {
+            return switch (metal) { case IRON -> crimsite; case COPPER -> veridium; case GOLD -> ochrum; case LAPIS, ZINC -> asurine; default -> plain; };
+        }
+    }
+
+    private static CreateRocks createRocks() {
+        return RealTectonics.terrain().createRocks ? CreateRocks.FOUND : null;
+    }
+
     /** Layered bedrock geology: each layer is one rock type everywhere, shifted up and down by the column's fold. */
     static BlockState rock(Terrain.Column c, int y) {
         if (y < 0) return DEEPSLATE;
         int hash = layerHash(c, y);
-        if (c.volcanic() && y > c.ground() - VOLCANIC_DEPTH) return VOLCANIC_LAYERS[hash % VOLCANIC_LAYERS.length];
+        CreateRocks create = createRocks();
+        if (c.volcanic() && y > c.ground() - VOLCANIC_DEPTH) return (create != null ? create.volcanic : VOLCANIC_LAYERS)[hash % VOLCANIC_LAYERS.length];
         if ((c.cover() == Terrain.Cover.IGNIMBRITE || c.cover() == Terrain.Cover.CHIMNEY || c.cover() == Terrain.Cover.CHIMNEY_CAP) && y > c.ground() - VOLCANIC_DEPTH)
             return (hash & 3) == 0 ? CALCITE : TUFF; // pale tuff, whiter beds (format 89; fairy chimneys from 90)
         // Terracotta bands belong to deserts and canyon walls (the badlands look); savanna keeps its own rock.
         boolean arid = (badlands(c.biome()) || c.biome() == Biome.DESERT || c.cover() == Terrain.Cover.CLIFF && c.biome() == Biome.SAVANNA) && y > c.ground() - ARID_DEPTH;
-        BlockState[] layers = arid ? ARID_LAYERS : c.rock() == Rock.BASIN && RealTectonics.terrain().stoneBasins ? STONE_BASIN_LAYERS : PROVINCE_LAYERS[c.rock().ordinal()];
+        BlockState[] layers = arid ? ARID_LAYERS : c.rock() == Rock.BASIN && RealTectonics.terrain().stoneBasins ? create != null ? create.basin : STONE_BASIN_LAYERS : PROVINCE_LAYERS[c.rock().ordinal()];
         return layers[hash % layers.length];
     }
 
@@ -1240,7 +1282,7 @@ public final class TectonicChunkGenerator extends NoiseBasedChunkGenerator {
 
     /** The terrain's own bare rock: cliffs, scoured ridges, salt crusts and lava flows that it left free of snow. */
     private static boolean bareRock(BlockState b) {
-        return BARE.contains(b.getBlock());
+        return BARE.contains(b.getBlock()) || CreateRocks.FOUND != null && CreateRocks.FOUND.all.contains(b.getBlock());
     }
 
     private static boolean frozen(Biome b) {
