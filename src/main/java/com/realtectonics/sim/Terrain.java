@@ -290,6 +290,7 @@ public final class Terrain {
     static final float DUNE_FOOT = 30, DUNE_SLOPE = 70; // format 167: blocks per land-mask unit the land under dunes rises at most, and the dunes' own tops
     static final int DUNE_TOP = 12;                    // format 167: blocks over the sea coastal dunes reach at most
     static final float STACK_REACH = 0.12f, STACK_NOISE = 0.72f; // how far out sea stacks stand, and how rare they are
+    static final float STACK_FOOT = 0.6f, STACK_STEEP = 1.9f; // format 171: the noise a stack's foot begins at; how fast it climbs from there
     static final float BARRIER_METRES = 120;                  // soft coasts lower than this get barrier islands
     static final float BAR_CREST = 1.2f, BAR_SEA = 22, BAR_LAGOON = 32, BAR_DIVE = 8; // format 148: blocks its crest stands over SEA_Y; blocks it falls per land-mask unit to each side (about a beach's slope); blocks the crest sinks where an inlet cuts it
     static final float BARRIER_AT = 0.22f, BARRIER_HALF = 0.05f;  // offshore, in land-mask units: the island's middle and half width
@@ -469,6 +470,7 @@ public final class Terrain {
     private final boolean ignimbrites;    // tuff under the soil of supervolcanoes' ignimbrite plains (sim): format 89
     private final float[] tuff;           // format 89: 0..1 per cell, how much of it a supervolcano's ignimbrite covers
     private final boolean chimneys;       // fairy chimneys on the ignimbrite's slopes; ash and tuff ground gullied and screed like bare ground: format 90
+    private final boolean wornStacks;     // sea stacks taper from a broad foot to a broken top, narrow ones lower: format 171
     public final boolean geyserBasins;    // geyser basins on supervolcanoes' caldera floors: format 170
     private final boolean travertines;    // travertine terraces where hot springs rise on graben faults: format 91
     public final boolean deposits;        // ore deposits where the geology put them (Deposits), vanilla's ores thinned: format 92
@@ -692,6 +694,7 @@ public final class Terrain {
         ignimbrites = data.format >= 89;
         chimneys = data.format >= 90;
         geyserBasins = data.format >= 170;
+        wornStacks = data.format >= 171;
         travertines = data.format >= 91;
         deposits = data.format >= 92;
         raggedMoraine = data.format >= 93;
@@ -3512,8 +3515,9 @@ public final class Terrain {
         if (cliff > 0.05f) {
             float height = Math.min(CLIFF_HEIGHT * cliff * (0.7f + 0.3f * noise(x, z, 64, 35)), inland);
             if (shore > 0) return Math.max(natural, SEA_Y - 1 + height * smoothstep(shore / 0.03f));
-            if (-shore < STACK_REACH && fine(x, z, 16, 32) > STACK_NOISE) return SEA_Y - 1 + 0.8f * height; // a sea stack
-            return Math.min(natural, SEA_Y - 2 - 8 * cliff * smoothstep(-shore / 0.05f));      // deep water at the foot
+            if (!wornStacks && -shore < STACK_REACH && fine(x, z, 16, 32) > STACK_NOISE) return SEA_Y - 1 + 0.8f * height; // a sea stack
+            float floor = Math.min(natural, SEA_Y - 2 - 8 * cliff * smoothstep(-shore / 0.05f));      // deep water at the foot
+            return wornStacks ? floor + seaStack(x, z, shore, SEA_Y - 1 + 0.8f * height - floor) : floor;
         }
         if (barrier > 0.3f && shore < 0) {
             float out = -shore;
@@ -3522,6 +3526,19 @@ public final class Terrain {
             if (out < BARRIER_AT) return Math.min(natural, SEA_Y - 2 - 1.5f * smoothstep(out / BARRIER_AT)); // the lagoon
         }
         return natural;
+    }
+
+    /**
+     * Format 171: blocks a sea stack stands over the sea floor, tall: as high as it gets. The waves wear a stack from all
+     * sides, so it narrows upward from a broad foot to a broken top, and a thin one has been worn lower than a thick one.
+     * Before, the ground jumped to one height wherever the noise passed STACK_NOISE: a flat-topped tower with sheer walls
+     * (the user's screenshot, x 15244 z 2362).
+     */
+    private float seaStack(double x, double z, float shore, float tall) {
+        float out = smoothstep((STACK_REACH + shore) / 0.04f), core = fine(x, z, 16, 32) - STACK_FOOT;
+        if (out <= 0 || core <= 0) return 0;
+        float worn = core / (1 - STACK_FOOT), rough = 1.5f * fine(x, z, 4, 176) + 3 * fine(x, z, 8, 177); // blocks: a tall one is no spikier than a low one
+        return out * Math.max(0, tall * Math.min(1, STACK_STEEP * worn) + rough * smoothstep(4 * worn));
     }
 
     /**

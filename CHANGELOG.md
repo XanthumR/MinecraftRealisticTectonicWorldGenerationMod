@@ -5,6 +5,8 @@
 - **Geyser basins**: like Yellowstone's, on the floor of supervolcano calderas: a great spring ringed in green, yellow, orange
   and brown, small hot pools and geyser cones on a white mineral flat. The vents are the game's own potent sulfur, so the pools steam
   and the geysers erupt (new worlds only).
+- **Natural sea stacks**: the rock pillars off high cliffs were flat-topped towers with sheer walls; now they have a broad foot,
+  narrow upward and end in a broken top, and thin ones are worn low (new worlds only).
 - **Hot springs bubble**: their soul sand did nothing until a block beside it changed (also in existing worlds, on new land).
 
 ## 0.1.8 (2026-12-31)
