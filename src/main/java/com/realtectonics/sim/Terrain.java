@@ -185,6 +185,11 @@ public final class Terrain {
     static final float CHIMNEY_SLOPE = 0.3f; // blocks per block the ground must fall at a site: chimneys stand on valley sides, not the plain
     static final float CHIMNEY_BELOW = 30, CHIMNEY_DEEP = 600; // metres under the ignimbrite plain's level a site must lie: in a valley cut into it, not through it
     static final float CHIMNEY_RADIUS = 1.3f, CHIMNEY_HEIGHT = 6; // real blocks: the thinnest's radius and the shortest's height; up to twice that
+    static final int GEYSER_FIELDS = 3, GEYSER_STEP = 32; // format 170: basins at most in a supervolcano's caldera; blocks (times zoom) between the spots tried
+    static final float GEYSER_FIELD = 56;  // format 170: real blocks: a basin's half length
+    static final int GEYSER_WATER = 4;     // blocks of water over a geyser's vent: the most Vanilla Backport's potent sulfur erupts or steams through
+    static final int GEYSER_TRIES = 90;    // spots tried for the smaller springs of a basin
+    static final float GEYSER_CONES = 0.25f; // share of the small springs that are geysers, on cones of their own sinter
     static final int TRAV_GRID = 256;       // format 91: real blocks between travertine sites (each may hold one)
     static final float TRAV_CHANCE = 1, TRAV_STRETCH = 0.05f; // share of sites with a spring; least crustal stretching (backArc) with faults deep enough to bring hot water up
     static final float TRAV_LENGTH = 48, TRAV_HALF = 4, TRAV_SPREAD = 0.35f; // real blocks: the terraces' mean length down the slope, half width at the spring, widening per block down
@@ -291,7 +296,7 @@ public final class Terrain {
     static final float CANYON_CUT = 0.8f, CANYON_MAX = 50; // canyon depth: share of the height above CANYON_HEIGHT; deepest cut // straight pieces per river reach when measuring distance to its curve
     static final double BULGE = 0.5;   // cells a reach's curve can stray from the straight line between its cells
     /** What lies on top of the ground where it is not soil, sand or bare rock. */
-    public enum Cover { NONE, SALT, GRAVEL, SINTER, SPRING, CLIFF, BANK, SCREE, POND, BARE_ICE, MORAINE, ASH, IGNIMBRITE, CHIMNEY, CHIMNEY_CAP, TRAVERTINE, CENOTE, ROCK, DUNE, TURF } // ROCK, DUNE, TURF (bare rock, dune sand, grass down to the water) on shores from 167; BARE_ICE, MORAINE on glacier ice, from format 40; ASH from 86; IGNIMBRITE (soil over tuff) from 89; CHIMNEY, CHIMNEY_CAP (bare tuff, its hard cap) from 90; TRAVERTINE from 91; CENOTE (a cenote's water, vines on its walls) from 96
+    public enum Cover { NONE, SALT, GRAVEL, SINTER, SPRING, CLIFF, BANK, SCREE, POND, BARE_ICE, MORAINE, ASH, IGNIMBRITE, CHIMNEY, CHIMNEY_CAP, TRAVERTINE, CENOTE, ROCK, DUNE, TURF, GEYSERITE, VENT, GEYSER, SULFUR, MAT_YELLOW, MAT_ORANGE, MAT_BROWN } // ROCK, DUNE, TURF (bare rock, dune sand, grass down to the water) on shores from 167; BARE_ICE, MORAINE on glacier ice, from format 40; ASH from 86; IGNIMBRITE (soil over tuff) from 89; CHIMNEY, CHIMNEY_CAP (bare tuff, its hard cap) from 90; TRAVERTINE from 91; CENOTE (a cenote's water, vines on its walls) from 96
 
     public static final int WATER_COLOR = 0x1e46b4, LAVA_COLOR = 0xff5a14, GLACIER_COLOR = 0xc8e6f5;
     public static final int NO_DEPOSIT_COLOR = 0x4a5048, ACTIVE_VOLCANO_COLOR = 0xE03C1E, EXTINCT_VOLCANO_COLOR = 0x50403A; // the map's land without ore; its volcano marks
@@ -464,6 +469,7 @@ public final class Terrain {
     private final boolean ignimbrites;    // tuff under the soil of supervolcanoes' ignimbrite plains (sim): format 89
     private final float[] tuff;           // format 89: 0..1 per cell, how much of it a supervolcano's ignimbrite covers
     private final boolean chimneys;       // fairy chimneys on the ignimbrite's slopes; ash and tuff ground gullied and screed like bare ground: format 90
+    public final boolean geyserBasins;    // geyser basins on supervolcanoes' caldera floors: format 170
     private final boolean travertines;    // travertine terraces where hot springs rise on graben faults: format 91
     public final boolean deposits;        // ore deposits where the geology put them (Deposits), vanilla's ores thinned: format 92
     public final boolean raggedMoraine;   // a glacier's edge rubble lies in clumps of mixed rock, not an even dark ring: format 93
@@ -685,6 +691,7 @@ public final class Terrain {
         levelBanks = data.format >= 129;
         ignimbrites = data.format >= 89;
         chimneys = data.format >= 90;
+        geyserBasins = data.format >= 170;
         travertines = data.format >= 91;
         deposits = data.format >= 92;
         raggedMoraine = data.format >= 93;
@@ -1332,6 +1339,12 @@ public final class Terrain {
                     ice = Column.NO_WATER;
                     cover = Cover.TRAVERTINE;
                 }
+                int[] spring = geyserBasins && terrace == null && water == Column.NO_WATER && c.lava() == Column.NO_WATER && ice == Column.NO_WATER ? geyserBasin(x0 + x, z0 + z, ground) : null;
+                if (spring != null) {
+                    ground = spring[0];
+                    water = spring[1];
+                    if (spring[2] >= 0) cover = COVERS[spring[2]];
+                }
                 tile[x + z * RELAX_TILE] = ground == c.ground() && cover == c.cover() && ice == c.ice() && water == c.water() ? c
                         : new Column(ground, water, c.lava(), ice > ground ? ice : Column.NO_WATER, c.biome(), c.fold(), c.volcanic(), c.rock(), cover);
             }
@@ -1457,6 +1470,138 @@ public final class Terrain {
         for (int g = 0; g < rgb.length; g++)
             rgb[g] = k != null && k[g] >= 0 ? Deposits.Kind.values()[k[g]].color : data.metres[g] < 0 ? MapLayers.SEA : NO_DEPOSIT_COLOR;
         return rgb;
+    }
+
+    private static final Cover[] COVERS = Cover.values();
+
+    /** Format 170: a geyser basin (real blocks): middle, half length, the unit vector along it, its ground, its springs. */
+    private record GeyserBasin(int x, int z, float r, float dx, float dz, int level, List<HotSpring> springs) {}
+    /** A spring of it: middle, radius, water level, whether it is a geyser on a cone, its heat 0..1 (too hot for bacteria from 0.7), the way its runoff goes (radians) and its hash. */
+    private record HotSpring(int x, int z, float r, int level, boolean geyser, float heat, float down, int key) {}
+    private final java.util.concurrent.ConcurrentHashMap<Volcano, List<GeyserBasin>> geyserSites = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /**
+     * From format 170: geyser basins (Yellowstone) at real block (x, z) with finished ground there, as {ground, water or
+     * NO_WATER, cover or -1}, or null. The magma left under a collapsed supervolcano heats the groundwater that sinks along
+     * the caldera's ring faults and round its resurgent dome, and it rises again where the floor is low and level. It drops
+     * the silica it dissolved as a white flat of sinter; bacteria colour the cooling runoff yellow, orange and brown,
+     * in a ring round a spring they can live by and in streaks down the slope from it. A spring's water stands level with a rim two blocks wide, so it never spills.
+     */
+    private int[] geyserBasin(int x, int z, int ground) {
+        double ux = x / (double) zoom, uz = z / (double) zoom;
+        for (Cone c : conesNear(ux, uz)) {
+            if (!c.v.supervolcano() || hyp(wrapBlocks(ux - c.x), uz - c.z) > c.v.superBlocks()) continue;
+            for (GeyserBasin b : geyserSites.computeIfAbsent(c.v, k -> geyserBasins(c))) {
+                float in = inBasin(b, x, z);
+                if (in < -0.5f || Math.abs(ground - b.level) > 12) continue;
+                int g = ground, cover = -1;
+                for (HotSpring s : b.springs) {
+                    double ox = wrapBlocks((x - s.x) / (double) zoom) * zoom, oz = z - s.z, d = hyp(ox, oz);
+                    if (d > 4 * s.r + 14) continue;
+                    double a = Math.atan2(oz, ox), past = d - springEdge(s, a);
+                    if (s.geyser) { // a cone of sinter its eruptions splashed up round the vent
+                        int top = s.level + 2 + (s.key & 1);
+                        if (d < 0.5) return new int[]{top - GEYSER_WATER, top, Cover.GEYSER.ordinal()};
+                        if (d < 5) { g = Math.max(g, top - (int) Math.max(0, (d - 0.5) * 0.8)); cover = Cover.GEYSERITE.ordinal(); }
+                        if (d < 1.5) return new int[]{top, Column.NO_WATER, Cover.SULFUR.ordinal()};
+                        continue;
+                    }
+                    if (past < 0) {
+                        int deep = 1 + (int) Math.min(s.r > 7 ? 9 : GEYSER_WATER - 1, Math.max(0, -past - 1) * 0.9);
+                        return new int[]{s.level - deep, s.level, (d < 1 && (s.r > 7 || s.heat >= 0.7f) ? Cover.VENT : deep == 1 && s.heat < 0.7f ? Cover.MAT_YELLOW : Cover.GEYSERITE).ordinal()};
+                    }
+                    int slack = (int) Math.max(0, (past - 2) / 2); // the flat meets its rim in low steps, not walls
+                    if (past < 10) g = Math.clamp(g, s.level - slack, s.level + slack);
+                    if (s.heat < 0.7f) {
+                        double fall = Math.max(0, 0.35 + 0.65 * Math.cos(a - s.down)), ray = Math.max(0, Math.cos(7 * a + s.key % 7) + Math.cos(11 * a + s.key % 11) + 0.7 * Math.cos(17 * a + s.key % 13)) / 2.7;
+                        double run = s.r > 7 ? 0.5 + 3.5 * ray * ray * (0.35 + fall) : 5 * Math.pow(fall, 8) + 0.4 * ray; // a great spring overflows all round, a small one by one channel
+                        double t = past / ((1 + 0.25 * s.r) * (0.8 + run)) + 0.25 * (hash01(x * 7331 + z * 9151) - 0.5) + 0.2 * fine(x / (double) zoom, z / (double) zoom, 4, 173);
+                        if (t < 1) cover = (t < 0.3 ? Cover.MAT_YELLOW : t < 0.68 ? Cover.MAT_ORANGE : Cover.MAT_BROWN).ordinal();
+                    }
+                    if (s.heat >= 0.7f && past < 1 + 2 * hash01(x * 7331 + z * 9151)) cover = Cover.SULFUR.ordinal(); // steam leaves a crust of sulfur round the boiling ones
+                    if (past < 2) return new int[]{g, Column.NO_WATER, cover < 0 ? Cover.GEYSERITE.ordinal() : cover};
+                }
+                if (cover < 0 && in > 0 && Math.abs(g - b.level) <= 3 && in + 0.25f * hash01(x * 5167 + z * 8803) > 0.15f) cover = Cover.GEYSERITE.ordinal();
+                if (cover >= 0 || g != ground) return new int[]{g, Column.NO_WATER, cover};
+            }
+        }
+        return null;
+    }
+
+    /** How far inside a basin's sinter flat (x, z) lies: 1 at its middle, 0 at its ragged edge. */
+    private float inBasin(GeyserBasin b, int x, int z) {
+        double sx = x / (double) zoom, sz = z / (double) zoom, ox = wrapBlocks((x - b.x) / (double) zoom) * zoom, oz = z - b.z;
+        return (float) (1 - hyp(ox * b.dx + oz * b.dz, 1.6 * (oz * b.dx - ox * b.dz)) / b.r + 0.3 * fine(sx, sz, 32, 171) + 0.2 * fine(sx, sz, 8, 172));
+    }
+
+    /** A spring's edge in direction a: drawn out and lobed, as the ground gave way round it. */
+    private static double springEdge(HotSpring s, double a) {
+        return s.r * (1 + 0.14 * Math.cos(2 * a + s.key % 17) + 0.08 * Math.cos(3 * a + s.key % 19) + 0.03 * Math.cos(5 * a + s.key % 23));
+    }
+
+    /** Format 170: a supervolcano's basins: the lowest, most level dry spots over its ring faults and its dome's edge, apart from each other. */
+    private List<GeyserBasin> geyserBasins(Cone c) {
+        float r = c.v.superBlocks() * zoom;
+        record Spot(int x, int z, double cost, int level, float dx, float dz) {}
+        List<Spot> spots = new ArrayList<>();
+        int step = GEYSER_STEP * zoom, cx = (int) Math.round(c.x * zoom), cz = (int) Math.round(c.z * zoom);
+        for (int oz = -(int) (r / step); oz <= r / step; oz++)
+            for (int ox = -(int) (r / step); ox <= r / step; ox++) {
+                double d = hyp(ox, oz) * step / r;
+                if (d < 0.3 || d > 0.85) continue;
+                int x = cx + ox * step, z = cz + oz * step, lo = Integer.MAX_VALUE, hi = Integer.MIN_VALUE, sum = 0, n = 0;
+                float gx = 0, gz = 0;
+                boolean dry = true;
+                for (int k = 0; k < 17 && dry; k++) {
+                    double a = k * Math.PI / 4, q = k == 16 ? 0 : k < 8 ? 0.4 * GEYSER_FIELD : 0.8 * GEYSER_FIELD;
+                    Column s = column(x + (int) (q * Math.cos(a)), z + (int) (q * Math.sin(a)));
+                    dry = s.water() == Column.NO_WATER && s.ice() == Column.NO_WATER && s.lava() == Column.NO_WATER && s.ground() > SEA_Y + 3;
+                    lo = Math.min(lo, s.ground()); hi = Math.max(hi, s.ground()); sum += s.ground(); n++;
+                    if (q > 0) { gx += s.ground() * (float) Math.cos(a); gz += s.ground() * (float) Math.sin(a); }
+                }
+                if (!dry) continue;
+                float g = Math.max((float) Math.hypot(gx, gz), 1e-3f); // the basin lies along the slope's foot, across the way down
+                spots.add(new Spot(x, z, 2 * (hi - lo) + sum / (double) n, sum / n, -gz / g, gx / g));
+            }
+        spots.sort(java.util.Comparator.comparingDouble(Spot::cost).thenComparingInt(Spot::x).thenComparingInt(Spot::z));
+        List<GeyserBasin> basins = new ArrayList<>();
+        for (Spot s : spots) {
+            if (basins.size() == GEYSER_FIELDS) break;
+            if (basins.stream().anyMatch(b -> Math.hypot(b.x - s.x, b.z - s.z) < 3 * GEYSER_FIELD)) continue;
+            GeyserBasin b = new GeyserBasin(s.x, s.z, GEYSER_FIELD, s.dx, s.dz, s.level, new ArrayList<>());
+            int key = Math.round(c.v.u() * 7919) ^ Math.round(c.v.v() * 104729) + 7 * basins.size();
+            for (int i = 0; i < GEYSER_TRIES; i++) {
+                boolean big = b.springs.isEmpty(); // one great spring near the middle first
+                int h = key * 31 + i * 6007;
+                double a = 2 * Math.PI * hash01(h), q = (big ? 0.25 : 1) * GEYSER_FIELD * Math.sqrt(hash01(h + 1));
+                float size = big ? 9 + 4 * hash01(key) : 1.5f + 3.5f * hash01(h + 2) * hash01(h + 3);
+                boolean geyser = !big && hash01(h + 4) < GEYSER_CONES;
+                HotSpring t = hotSpring(b, (int) (s.x + q * Math.cos(a)), (int) (s.z + q * Math.sin(a)), geyser ? 1.5f : size, geyser, big ? 0.3f : hash01(h + 5), (h * 0x9E3779B9 >>> 8));
+                if (t != null) b.springs.add(t);
+            }
+            if (b.springs.size() >= 4) basins.add(b);
+        }
+        return basins;
+    }
+
+    /** One spring of a basin, or null where the ground isn't level and dry or another spring is too near. */
+    private HotSpring hotSpring(GeyserBasin b, int x, int z, float size, boolean geyser, float heat, int key) {
+        if (inBasin(b, x, z) < 0.12f) return null;
+        for (HotSpring o : b.springs) if (Math.hypot(o.x - x, o.z - z) < 1.3 * (o.r + size) + 7) return null;
+        int n = size > 7 ? 24 : 8, sum = 0, count = 0, lo = Integer.MAX_VALUE, hi = Integer.MIN_VALUE;
+        double gx = 0, gz = 0;
+        float far = 0;
+        for (int ring = 0; ring < 4; ring++) // the last only for a riverbank or a drop beside it
+            for (int k = 0; k < n; k++) {
+                double a = k * 2 * Math.PI / n, d = ring == 3 ? size + 9 : ring * 0.62 * (size + 3);
+                Column s = column(x + (int) Math.round(d * Math.cos(a)), z + (int) Math.round(d * Math.sin(a)));
+                if (s.water() != Column.NO_WATER || s.ice() != Column.NO_WATER || s.lava() != Column.NO_WATER) return null;
+                if (ring == 3) { far = Math.max(far, Math.abs(s.ground() * count - sum) / (float) count); continue; }
+                lo = Math.min(lo, s.ground()); hi = Math.max(hi, s.ground()); sum += s.ground(); count++;
+                gx -= s.ground() * Math.cos(a) * ring; gz -= s.ground() * Math.sin(a) * ring;
+            }
+        float down = Math.abs(gx) + Math.abs(gz) < 1e-3 ? key % 628 / 100f : (float) Math.atan2(gz, gx);
+        return far > 6 || hi - lo > (size > 7 ? 5 : 3) ? null : new HotSpring(x, z, size, Math.round(sum / (float) count), geyser, heat, down, key);
     }
 
     /** Format 91: a spring's terraces: its source (real blocks), the unit vector down the slope, length, each pool's water level. */
@@ -1875,6 +2020,7 @@ public final class Terrain {
         switch (c.cover) {
             case SPRING, SINTER: return Landform.HOT_SPRING;
             case TRAVERTINE: return Landform.TRAVERTINE;
+            case GEYSERITE, VENT, GEYSER, SULFUR, MAT_YELLOW, MAT_ORANGE, MAT_BROWN: return Landform.GEYSER_BASIN;
             case CHIMNEY, CHIMNEY_CAP: return Landform.FAIRY_CHIMNEY;
             case CENOTE: return Landform.CENOTE;
             case POND: return c.biome == Biome.OASIS ? Landform.OASIS : Landform.POND;

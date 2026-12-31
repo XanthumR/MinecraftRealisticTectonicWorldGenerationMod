@@ -397,7 +397,7 @@ public final class TectonicChunkGenerator extends NoiseBasedChunkGenerator {
                 if (!glacier && !wet && RealTectonics.terrain().gentleShores) s = dryEdge(s, c, x0 + lx, z0 + lz);
                 if (!glacier && !wet && !hot && c.volcanic() && RealTectonics.terrain().magmaPatch(x0 + lx, z0 + lz)) s = MAGMA_PATCH;
                 if (!glacier && !wet) s = moddedGround(chunk, s, c, x0 + lx, z0 + lz);
-                Deposits.Lode lode = RealTectonics.terrain().lode(x0 + lx, z0 + lz, c);
+                Deposits.Lode lode = geothermal(c) ? null : RealTectonics.terrain().lode(x0 + lx, z0 + lz, c);
                 if (lode != null && !glacier && !wet) s = switch (Deposits.sign(lode, c.ground(), layerHash(c, c.ground()))) { // what a prospector looks for
                     case GOSSAN -> GOSSAN;
                     case RED_SOIL -> RED_SOIL;
@@ -406,8 +406,9 @@ public final class TectonicChunkGenerator extends NoiseBasedChunkGenerator {
                 };
                 if (!glacier && !wet && !scree(c, slope) && alpine(c.biome()) && !snowStays(slope, shaded, RealTectonics.terrain().patch(x0 + lx, z0 + lz)))
                     s = ROCK; // steep faces, ridges and wind-scoured patches stand bare above the snow
+                if (geothermal(c)) s = surface(c, slope, wet);
                 Terrain terrain = RealTectonics.terrain();
-                boolean frozen = frozen(terrain, c, x0 + lx, z0 + lz);
+                boolean frozen = !geothermal(c) && frozen(terrain, c, x0 + lx, z0 + lz);
                 boolean firn = glacier && terrain.firn && c.cover() != Terrain.Cover.BARE_ICE && c.cover() != Terrain.Cover.MORAINE;
                 // Snow lies wherever the planet's climate is below freezing, except on bare rock and warm ground.
                 boolean snowLayer = terrain.snowLine
@@ -463,6 +464,15 @@ public final class TectonicChunkGenerator extends NoiseBasedChunkGenerator {
                         sectionIndex = index;
                     }
                     if (state != AIR) section.setBlockState(lx, y & 15, lz, state, false); // the sections start as air
+                }
+                if (s == SPRING) chunk.markPosForPostProcessing(new BlockPos(x0 + lx, c.ground(), z0 + lz)); // soul sand laid by the terrain bubbles only once it is updated
+                if (s.top != null && s.top.hasBlockEntity()) { // potent sulfur: the block entity is made from this when the chunk is finished
+                    var tag = new net.minecraft.nbt.CompoundTag();
+                    tag.putString("id", "DUMMY");
+                    tag.putInt("x", x0 + lx);
+                    tag.putInt("y", c.ground());
+                    tag.putInt("z", z0 + lz);
+                    chunk.setBlockEntityNbt(tag);
                 }
                 if (wet && c.cover() == Terrain.Cover.CENOTE) hangVines(chunk, cols, i, c, x0 + lx, z0 + lz, lx, lz);
                 // Where a river steps down a block, let the edge water flow when the chunk loads: rapids, not a frozen wall.
@@ -837,6 +847,43 @@ public final class TectonicChunkGenerator extends NoiseBasedChunkGenerator {
         return out;
     }
 
+    /** Format 170: the bacteria round a hot spring, by how far the water has cooled. */
+    private static final Surface[] MATS = {
+            new Surface(Blocks.DYED_TERRACOTTA.yellow().defaultBlockState(), Blocks.CALCITE.defaultBlockState(), false),
+            new Surface(Blocks.DYED_TERRACOTTA.orange().defaultBlockState(), Blocks.CALCITE.defaultBlockState(), false),
+            new Surface(Blocks.DYED_TERRACOTTA.brown().defaultBlockState(), Blocks.CALCITE.defaultBlockState(), false)};
+    private static volatile Surface[] sulfurSprings; // looked up once the blocks are registered
+
+    /**
+     * Format 170: a geyser basin's vents, geysers and sulfur crust, of Vanilla Backport's blocks on 1.21.1 or the game's own
+     * on 26.x: potent sulfur steams under water, and over magma it erupts, all by itself. Without them soul sand's bubbles
+     * and plain sinter.
+     */
+    private static Surface[] sulfurSprings() {
+        if (sulfurSprings == null) {
+            var potent = BuiltInRegistries.BLOCK.getOptional(Identifier.withDefaultNamespace("potent_sulfur"));
+            sulfurSprings = potent.isEmpty() || sulfurRock().length == 0 ? new Surface[]{SPRING, SPRING, TRAVERTINE} : new Surface[]{
+                    new Surface(sulfurState(potent.get().defaultBlockState(), "wet"), Blocks.CALCITE.defaultBlockState(), false),
+                    new Surface(sulfurState(potent.get().defaultBlockState(), "dormant"), MAGMA, false),
+                    new Surface(sulfurRock()[0], sulfurRock()[0], false)};
+        }
+        return sulfurSprings;
+    }
+
+    private static BlockState sulfurState(BlockState b, String value) {
+        var p = b.getBlock().getStateDefinition().getProperty("potent_sulfur_state");
+        return p == null ? b : with(b, p, value);
+    }
+
+    private static <T extends Comparable<T>> BlockState with(BlockState b, net.minecraft.world.level.block.state.properties.Property<T> p, String value) {
+        return p.getValue(value).map(v -> b.setValue(p, v)).orElse(b);
+    }
+
+    /** Whether a column is part of a geyser basin (format 170): its ground stays as the springs laid it, free of snow and ice. */
+    private static boolean geothermal(Terrain.Column c) {
+        return c.cover().ordinal() >= Terrain.Cover.GEYSERITE.ordinal();
+    }
+
     private static final BlockState[] NO_SULFUR = {};
     private static volatile BlockState[] sulfurRock; // looked up once the blocks are registered
 
@@ -1020,6 +1067,16 @@ public final class TectonicChunkGenerator extends NoiseBasedChunkGenerator {
 
     private static Surface surface(Terrain.Column c, int slope, boolean wet) {
         if (c.cover() == Terrain.Cover.SPRING) return SPRING; // soul sand sends up streams of bubbles, like steam
+        switch (c.cover()) { // a geyser basin (format 170)
+            case GEYSERITE: return TRAVERTINE; // sinter: white calcite too
+            case VENT: return sulfurSprings()[0];
+            case GEYSER: return sulfurSprings()[1];
+            case SULFUR: return sulfurSprings()[2];
+            case MAT_YELLOW: return MATS[0];
+            case MAT_ORANGE: return MATS[1];
+            case MAT_BROWN: return MATS[2];
+            default:
+        }
         if (c.cover() == Terrain.Cover.TRAVERTINE) return TRAVERTINE; // white calcite rims and pool floors (format 91)
         if (c.cover() == Terrain.Cover.CHIMNEY) return ROCK; // a fairy chimney's bare tuff (format 90)
         if (c.cover() == Terrain.Cover.CHIMNEY_CAP) return CHIMNEY_CAP; // the harder rock that capped it
@@ -1183,7 +1240,7 @@ public final class TectonicChunkGenerator extends NoiseBasedChunkGenerator {
 
     /** Hot springs and their sinter stay clear of snow. */
     private static boolean warmGround(Surface s) {
-        return s == SPRING || s == SINTER || s == SINTER_STAINED || s == MAGMA_PATCH || s == TRAVERTINE;
+        return s == MATS[0] || s == MATS[1] || s == MATS[2] || s == sulfurSprings()[0] || s == sulfurSprings()[1] || s == sulfurSprings()[2] || s == SPRING || s == SINTER || s == SINTER_STAINED || s == MAGMA_PATCH || s == TRAVERTINE;
     }
 
     /**
@@ -1223,7 +1280,7 @@ public final class TectonicChunkGenerator extends NoiseBasedChunkGenerator {
                         if (under.hasProperty(SnowyBlock.SNOWY)) level.setBlock(below, under.setValue(SnowyBlock.SNOWY, false), 2);
                     }
                 } else if (b.is(Blocks.ICE)) {
-                    if (!cold) level.setBlock(pos, WATER, 2);
+                    if (!cold || terrain.geyserBasins && geothermal(terrain.relaxedColumn(x, z))) level.setBlock(pos, WATER, 2);
                 } else if (cold && b.getFluidState().isEmpty() && !bareRock(b) && level.getBlockState(below.set(x, y + 1, z)).isAir()
                         && SNOW.canSurvive(level, below)) {
                     level.setBlock(below, SNOW, 2);
@@ -1282,7 +1339,7 @@ public final class TectonicChunkGenerator extends NoiseBasedChunkGenerator {
 
     /** The terrain's own bare rock: cliffs, scoured ridges, salt crusts and lava flows that it left free of snow. */
     private static boolean bareRock(BlockState b) {
-        return BARE.contains(b.getBlock()) || CreateRocks.FOUND != null && CreateRocks.FOUND.all.contains(b.getBlock());
+        return BARE.contains(b.getBlock()) || b == sulfurSprings()[2].top || CreateRocks.FOUND != null && CreateRocks.FOUND.all.contains(b.getBlock());
     }
 
     private static boolean frozen(Biome b) {
